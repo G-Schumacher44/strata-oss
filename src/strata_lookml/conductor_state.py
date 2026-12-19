@@ -20,9 +20,12 @@ def _active_slice(index_text: str) -> str | None:
 
 
 def _slice_file(conductor_dir: Path, active: str) -> Path | None:
+    # The index line comes from the analysed repo, so it is untrusted: an absolute path,
+    # `..` or a symlink must not let it read a file outside conductor/.
+    root = conductor_dir.resolve()
     rel = active.removeprefix("conductor/")
     for candidate in (conductor_dir / rel, conductor_dir / f"{rel}.md"):
-        if candidate.is_file():
+        if candidate.is_file() and candidate.resolve().is_relative_to(root):
             return candidate
     return None
 

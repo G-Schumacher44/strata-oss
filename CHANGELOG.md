@@ -12,6 +12,12 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ### Security
 
+- `strata conductor status` / MCP `strata_conductor_status` only read an `Active slice:` file that resolves inside
+  the analysed repo's `conductor/` directory. An absolute path, `..` or a symlink in that line could previously make
+  it return the first line and any `Status:` line of a file elsewhere on disk.
+- The release workflow runs with read-only repository permissions by default (write only for the GitHub Release
+  job), checks out without persisted credentials, pins every action to a commit SHA, and pins `hatchling` and
+  `@anthropic-ai/mcpb`.
 - The workbench server checks `Host` against the loopback allow-list before routing every request, answers only
   GET and HEAD (405 otherwise), serves static files from a fixed allow-list map (never a filesystem path or
   directory), and sends `Content-Security-Policy` (`default-src 'self'; script-src 'self'; style-src 'self'

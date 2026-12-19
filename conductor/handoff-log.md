@@ -19,6 +19,8 @@ Exact Next Steps: philosopher + pre-PR + pre-release reviews, PR into main, twin
 - LICENSE replaced with the verbatim apache.org LICENSE-2.0.txt (leading blank line removed). The old file was a reworded Apache 2.0 (licensee ~77% similar), so GitHub showed the license as Other.
 - New NOTICE carries the copyright line. Root `THIRD_PARTY_LICENSES` renamed `THIRD_PARTY_NOTICES` (licensee otherwise reads the repo as NOASSERTION); the `src/strata_lookml/assets/` copy keeps its name. README, docs/testing.md and the sdist include updated; NOTICE added to the sdist include and to `license-files`.
 
+- Security (second commit, from an audit): `_slice_file` refuses an `Active slice:` path that resolves outside `conductor/` (absolute, `..`, symlink; test in tests/test_cli.py); release.yml hardened (read-only default permissions, write only on github-release, no persisted checkout credentials, SHA-pinned actions, pinned hatchling and mcpb). Five lower findings deferred to a follow-up PR.
+
 ### Gates
 
 pytest 748 passed (local venv; submodules initialised; pip + hatchling in the venv for the wheel test); ruff check + format --check clean on src/ tests/ scripts/; `python -m build` OK: wheel `dist-info/licenses/` has LICENSE + NOTICE, sdist has LICENSE, NOTICE, THIRD_PARTY_NOTICES; the release.yml tag check logic passes for 0.2.0 over all six fields; LICENSE diffs byte-equal to apache.org LICENSE-2.0.txt minus its leading blank line.

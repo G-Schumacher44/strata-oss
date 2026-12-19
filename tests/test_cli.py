@@ -701,6 +701,21 @@ def test_conductor_state_ignores_prose_mention(tmp_path):
     assert read_status(tmp_path)["active_slice"] is None
 
 
+@pytest.mark.parametrize("active", ["{abs}", "../secret.md", "conductor/../secret", "link.md"])
+def test_conductor_state_refuses_a_slice_outside_conductor(tmp_path, active):
+    from strata_lookml.conductor_state import read_status
+
+    secret = tmp_path / "secret.md"
+    secret.write_text("# SECRET TITLE\nStatus: SECRET\n")
+    conductor = tmp_path / "conductor"
+    conductor.mkdir()
+    (conductor / "link.md").symlink_to(secret)
+    (conductor / "index.md").write_text(f"Active slice: {active.format(abs=secret)}\n")
+    status = read_status(conductor)
+    assert status["title"] is None
+    assert status["status"] is None
+
+
 def test_cli_and_mcp_conductor_status_agree(tmp_path):
     import shutil
 
