@@ -701,6 +701,138 @@ def test_conductor_state_ignores_prose_mention(tmp_path):
     assert read_status(tmp_path)["active_slice"] is None
 
 
+@pytest.mark.parametrize("active", ["{abs}", "../secret.md", "conductor/../secret", "link.md"])
+def test_conductor_state_refuses_a_slice_outside_conductor(tmp_path, active):
+    from strata_lookml.conductor_state import read_status
+
+    secret = tmp_path / "secret.md"
+    secret.write_text("# SECRET TITLE\nStatus: SECRET\n")
+    conductor = tmp_path / "conductor"
+    conductor.mkdir()
+    (conductor / "link.md").symlink_to(secret)
+    (conductor / "index.md").write_text(f"Active slice: {active.format(abs=secret)}\n")
+    status = read_status(conductor)
+    assert status["title"] is None
+    assert status["status"] is None
+
+
+def test_conductor_state_refuses_symlinked_index_and_handoff(tmp_path):
+    from strata_lookml.conductor_state import read_status
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "slice.md").write_text("# SECRET\n")
+    (outside / "index.md").write_text("Active slice: slice.md\n")
+    (outside / "handoff.md").write_text("## Date: x\nExact Next Steps: SECRET-STEP\n\n")
+    conductor = tmp_path / "conductor"
+    conductor.mkdir()
+    (conductor / "slice.md").write_text("# Inside\n")
+    (conductor / "index.md").symlink_to(outside / "index.md")
+    (conductor / "handoff-log.md").symlink_to(outside / "handoff.md")
+    status = read_status(conductor)
+    assert status["active_slice"] is None
+    assert status["latest_handoff"] is None
+    assert status["next_steps"] is None
+
+
+def test_conductor_state_still_reads_files_inside_conductor(tmp_path):
+    from strata_lookml.conductor_state import read_status
+
+    (tmp_path / "slice-01.md").write_text("# Slice one\nStatus: active\n")
+    (tmp_path / "index.md").write_text("Active slice: conductor/slice-01\n")
+    (tmp_path / "handoff-log.md").write_text("## Date: x\nExact Next Steps: next\n\n")
+    status = read_status(tmp_path)
+    assert (status["title"], status["status"]) == ("Slice one", "active")
+    assert status["next_steps"] == "next"
+    assert status["latest_handoff"].startswith("## Date: x")
+
+
+def _validate_output(tmp_path, monkeypatch, project):
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.validate import validate
+
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CONDUCTOR_VALIDATION_LOG", raising=False)
+    return CliRunner().invoke(validate, ["--project-root", str(project)], env={"CI": "1"}).output
+
+
+@pytest.mark.parametrize("active", ["{abs}", "../secret.md", "conductor/link.md"])
+def test_validate_refuses_an_active_slice_outside_the_project(tmp_path, monkeypatch, active):
+    secret = tmp_path / "secret.md"
+    secret.write_text("# S\n\n## Acceptance Criteria\n- [ ] SECRET-ITEM\n")
+    project = tmp_path / "proj"
+    (project / "conductor").mkdir(parents=True)
+    (project / "conductor" / "link.md").symlink_to(secret)
+    (project / "conductor" / "index.md").write_text(f"Active slice: {active.format(abs=secret)}\n")
+    output = _validate_output(tmp_path, monkeypatch, project)
+    assert "SECRET-ITEM" not in output
+    assert "points outside the project" in output
+
+
+def test_validate_refuses_a_symlinked_handoff_log(tmp_path, monkeypatch):
+    secret = tmp_path / "handoff.md"
+    secret.write_text("## Date: 2026-01-02\nCommit: deadbee1\nExact Next Steps: x\n" + "pad " * 20)
+    project = tmp_path / "proj"
+    (project / "conductor").mkdir(parents=True)
+    (project / "conductor" / "handoff-log.md").symlink_to(secret)
+    output = _validate_output(tmp_path, monkeypatch, project)
+    assert "deadbee1" not in output
+    assert "d old" not in output
+    assert "points outside the project" in output
+
+
+def test_validate_survives_a_symlink_loop(tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    conductor = project / "conductor"
+    conductor.mkdir(parents=True)
+    (conductor / "a").symlink_to(conductor / "b")
+    (conductor / "b").symlink_to(conductor / "a")
+    (conductor / "index.md").symlink_to(conductor / "a")
+    (conductor / "handoff-log.md").symlink_to(conductor / "a")
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.validate import validate
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CONDUCTOR_VALIDATION_LOG", raising=False)
+    result = CliRunner().invoke(validate, ["--project-root", str(project)], env={"CI": "1"})
+    assert not isinstance(result.exception, RuntimeError), result.exception
+
+
+def test_conductor_status_refuses_a_symlinked_conductor_dir(tmp_path):
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.main import strata_cli
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "handoff-log.md").write_text("## Date: x\nExact Next Steps: SECRET-STEP\n\n")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "conductor").symlink_to(outside)
+    result = CliRunner().invoke(strata_cli, ["conductor", "status", "--repo", str(repo)])
+    assert result.exit_code != 0
+    assert "SECRET-STEP" not in result.output
+    assert "points outside the repo" in result.output
+
+
+def test_mcp_conductor_status_refuses_a_symlinked_conductor_dir(tmp_path):
+    from strata_lookml.errors import InvalidInput
+    from strata_lookml.mcp.tools import strata_conductor_status
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "handoff-log.md").write_text("## Date: x\nExact Next Steps: SECRET-STEP\n\n")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "conductor").symlink_to(outside)
+    with pytest.raises(InvalidInput, match="points outside the repo"):
+        strata_conductor_status(repo / "conductor")
+
+
 def test_cli_and_mcp_conductor_status_agree(tmp_path):
     import shutil
 
