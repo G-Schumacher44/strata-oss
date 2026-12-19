@@ -833,7 +833,7 @@ Looker System Activity API responses — so the full analysis runs offline with 
   [`looker-open-source/thelook`](https://github.com/looker-open-source/thelook) demo repo
   (which carries no license file), extended with Strata playground files. It is used only as a
   test fixture and is not redistributed in the PyPI package (the sdist and wheel include only
-  `src/`, `README.md`, `LICENSE`, `THIRD_PARTY_LICENSES` and `pyproject.toml`). No license to its
+  `src/`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES` and `pyproject.toml`). No license to its
   upstream contents is claimed.
 - `gcs_analytics` and `enterprise_mono` are synthetic fixtures authored for Strata.
 
@@ -866,7 +866,7 @@ Full index: [**docs/README.md**](https://github.com/G-Schumacher44/strata-oss/bl
 
 [Apache 2.0](https://github.com/G-Schumacher44/strata-oss/blob/main/LICENSE) — © 2026 Garrett Schumacher
 
-Third-party JavaScript libraries vendored for offline report rendering are listed, with their licenses, in [`THIRD_PARTY_LICENSES`](https://github.com/G-Schumacher44/strata-oss/blob/main/THIRD_PARTY_LICENSES).
+Third-party JavaScript libraries vendored for offline report rendering are listed, with their licenses, in [`THIRD_PARTY_NOTICES`](https://github.com/G-Schumacher44/strata-oss/blob/main/THIRD_PARTY_NOTICES).
 
 Strata is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google, Looker, Anthropic, Cursor, Microsoft, or the Model Context Protocol project. Looker, LookML, BigQuery, Claude, Cursor, VS Code and other names are trademarks of their respective owners and are used here only to describe compatibility.
 

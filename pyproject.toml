@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "strata-lookml"
-version = "0.1.9"
+version = "0.2.0"
 requires-python = ">=3.11"
 description = "Agentic BI toolkit for Looker and BigQuery — MCP server, LookML governance analysis, and BI engineering skills"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"
 keywords = [
   "lookml",
@@ -103,4 +103,4 @@ python = "3.11"
 [tool.hatch.build.targets.sdist]
 # Lean sdist: the default include-everything shipped 317 files / 6.8MB of test
 # playgrounds, conductor docs, and CI config (caught in the PR #18 review panel).
-include = ["/src", "/README.md", "/LICENSE", "/THIRD_PARTY_LICENSES", "/pyproject.toml"]
+include = ["/src", "/README.md", "/LICENSE", "/NOTICE", "/THIRD_PARTY_NOTICES", "/pyproject.toml"]

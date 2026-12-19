@@ -6,6 +6,10 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+0.1.9 was prepared on 2026-11-03 but never published to PyPI, so its changes (including the `strata` to `strata_lookml` import rename) ship first in 0.2.0.
+
 ### Security
 
 - The workbench server checks `Host` against the loopback allow-list before routing every request, answers only
@@ -311,7 +315,7 @@ All notable changes to `strata-lookml` are documented here. The format follows
   `generate-schema` names the real prerequisite, `gcloud auth login` (the `bq` CLI uses gcloud's
   own credentials, not ADC). No behavior change.
 
-## [0.1.9] - 2026-11-03
+## 0.1.9 - 2026-11-03 (prepared, never published; shipped in 0.2.0)
 
 ### Security
 
@@ -455,8 +459,8 @@ Also:
 - README CI badge and Quick Start point at strata-oss
   ([#17](https://github.com/G-Schumacher44/strata-oss/pull/17)).
 
-[Unreleased]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.9...HEAD
-[0.1.9]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.8...v0.1.9
+[Unreleased]: https://github.com/G-Schumacher44/strata-oss/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/G-Schumacher44/strata-oss/releases/tag/v0.1.6

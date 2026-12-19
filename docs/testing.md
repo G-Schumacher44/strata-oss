@@ -27,7 +27,7 @@ Looker System Activity API responses.
 **Fixture provenance.** `thelook` is a git submodule pointing at a fork of Google's public,
 archived `looker-open-source/thelook` demo repo (which carries no license file), extended with
 Strata playground files. It is used only as a test fixture and is not redistributed in the PyPI
-package (the sdist and wheel include only `src/`, `README.md`, `LICENSE`, `THIRD_PARTY_LICENSES`
+package (the sdist and wheel include only `src/`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES`
 and `pyproject.toml`). No license to its upstream contents is claimed. `gcs_analytics` and
 `enterprise_mono` are synthetic fixtures authored for Strata.
 
