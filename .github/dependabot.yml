@@ -1,0 +1,31 @@
+# Dependabot: weekly update PRs for Python deps and GitHub Actions.
+# Scope notes:
+# - mcpb/ is skipped on purpose: its only dependency is the exact strata-lookml pin, which the
+#   release process bumps alongside the version.
+# - tests/lookml/* submodules are test fixtures and are not tracked here.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # pyproject.toml keeps mcp below 3 as policy: lifting it needs a 3.x migration,
+      # never a bot bump.
+      - dependency-name: "mcp"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
