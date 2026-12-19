@@ -14,8 +14,7 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 - `strata conductor status` / MCP `strata_conductor_status` only read `conductor/index.md`,
   `conductor/handoff-log.md` and the `Active slice:` file when each resolves inside the analysed repo's
-  `conductor/` directory, and `strata conductor status` refuses a `conductor/` that is itself a symlink out of the
-  repo. An absolute path, `..` or a symlink could previously make them return text from a file elsewhere on disk
+  `conductor/` directory, and both refuse a `conductor/` that is itself a symlink out of the repo. An absolute path, `..` or a symlink could previously make them return text from a file elsewhere on disk
   (the slice's title and `Status:` line, or up to 20 lines of a handoff).
 - `strata validate` only reads `conductor/index.md`, `conductor/handoff-log.md` and the `Active slice:` file when
   each resolves inside the project, and reports "points outside the project" otherwise; a symlink loop no longer

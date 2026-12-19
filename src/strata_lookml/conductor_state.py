@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from strata_lookml.errors import InvalidInput
+
 # Line-anchored on purpose: prose that merely mentions "active slice" is not state.
 _ACTIVE_SLICE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?Active slice:[ \t]*(.+)$", re.IGNORECASE | re.M)
 
@@ -56,7 +58,15 @@ def read_status(conductor_dir: str | Path) -> dict[str, Any]:
         "latest_handoff": None,
     }
 
-    root = conductor_dir.resolve()
+    # conductor/ itself may be a symlink planted by the analysed repo: it must resolve inside its
+    # parent (the repo), or every containment check below would be relative to the escape.
+    try:
+        root = conductor_dir.resolve()
+        escaped = not root.is_relative_to(conductor_dir.parent.resolve())
+    except (OSError, RuntimeError):
+        escaped = True
+    if escaped:
+        raise InvalidInput("conductor/ points outside the repo; refusing to read it")
     index_path = _contained_file(conductor_dir / "index.md", root)
     if index_path:
         result["active_slice"] = _active_slice(index_path.read_text(encoding="utf-8"))

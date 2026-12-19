@@ -819,6 +819,20 @@ def test_conductor_status_refuses_a_symlinked_conductor_dir(tmp_path):
     assert "points outside the repo" in result.output
 
 
+def test_mcp_conductor_status_refuses_a_symlinked_conductor_dir(tmp_path):
+    from strata_lookml.errors import InvalidInput
+    from strata_lookml.mcp.tools import strata_conductor_status
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "handoff-log.md").write_text("## Date: x\nExact Next Steps: SECRET-STEP\n\n")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "conductor").symlink_to(outside)
+    with pytest.raises(InvalidInput, match="points outside the repo"):
+        strata_conductor_status(repo / "conductor")
+
+
 def test_cli_and_mcp_conductor_status_agree(tmp_path):
     import shutil
 
