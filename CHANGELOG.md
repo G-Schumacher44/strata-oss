@@ -12,9 +12,15 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ### Security
 
-- `strata conductor status` / MCP `strata_conductor_status` only read an `Active slice:` file that resolves inside
-  the analysed repo's `conductor/` directory. An absolute path, `..` or a symlink in that line could previously make
-  it return the first line and any `Status:` line of a file elsewhere on disk.
+- `strata conductor status` / MCP `strata_conductor_status` only read `conductor/index.md`,
+  `conductor/handoff-log.md` and the `Active slice:` file when each resolves inside the analysed repo's
+  `conductor/` directory, and `strata conductor status` refuses a `conductor/` that is itself a symlink out of the
+  repo. An absolute path, `..` or a symlink could previously make them return text from a file elsewhere on disk
+  (the slice's title and `Status:` line, or up to 20 lines of a handoff).
+- `strata validate` only reads `conductor/index.md`, `conductor/handoff-log.md` and the `Active slice:` file when
+  each resolves inside the project, and reports "points outside the project" otherwise; a symlink loop no longer
+  crashes it. It could previously print
+  checklist lines, a `Commit:` hash or a handoff's age from a file outside the project.
 - The release workflow runs with read-only repository permissions by default (write only for the GitHub Release
   job), checks out without persisted credentials, pins every action to a commit SHA, and pins `hatchling` and
   `@anthropic-ai/mcpb`.

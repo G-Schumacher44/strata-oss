@@ -19,13 +19,23 @@ def _active_slice(index_text: str) -> str | None:
     return None if not value or value.lower().startswith("none") else value
 
 
+def _contained_file(path: Path, root: Path) -> Path | None:
+    """Return `path` only if it is a file that resolves inside `root` (already resolved)."""
+    # Everything under conductor/ comes from the analysed repo, so it is untrusted: an
+    # absolute path, `..` or a symlink must not let a read escape conductor/.
+    try:
+        if path.is_file() and path.resolve().is_relative_to(root):
+            return path
+    except OSError:
+        return None
+    return None
+
+
 def _slice_file(conductor_dir: Path, active: str) -> Path | None:
-    # The index line comes from the analysed repo, so it is untrusted: an absolute path,
-    # `..` or a symlink must not let it read a file outside conductor/.
     root = conductor_dir.resolve()
     rel = active.removeprefix("conductor/")
     for candidate in (conductor_dir / rel, conductor_dir / f"{rel}.md"):
-        if candidate.is_file() and candidate.resolve().is_relative_to(root):
+        if _contained_file(candidate, root):
             return candidate
     return None
 
@@ -46,8 +56,9 @@ def read_status(conductor_dir: str | Path) -> dict[str, Any]:
         "latest_handoff": None,
     }
 
-    index_path = conductor_dir / "index.md"
-    if index_path.exists():
+    root = conductor_dir.resolve()
+    index_path = _contained_file(conductor_dir / "index.md", root)
+    if index_path:
         result["active_slice"] = _active_slice(index_path.read_text(encoding="utf-8"))
 
     active = result["active_slice"]
@@ -61,8 +72,8 @@ def read_status(conductor_dir: str | Path) -> dict[str, Any]:
         mode_line = next((ln for ln in lines if "conductor_mode:" in ln), None)
         result["mode"] = mode_line.split(":", 1)[1].strip() if mode_line else None
 
-    handoff_path = conductor_dir / "handoff-log.md"
-    if handoff_path.exists():
+    handoff_path = _contained_file(conductor_dir / "handoff-log.md", root)
+    if handoff_path:
         content = handoff_path.read_text(encoding="utf-8")
         # Split on block headers — the most recent block is first.
         blocks = re.split(r"(?=^## Date:)", content, flags=re.MULTILINE)

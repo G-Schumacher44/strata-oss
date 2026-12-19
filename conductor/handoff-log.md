@@ -20,6 +20,7 @@ Exact Next Steps: philosopher + pre-PR + pre-release reviews, PR into main, twin
 - New NOTICE carries the copyright line. Root `THIRD_PARTY_LICENSES` renamed `THIRD_PARTY_NOTICES` (licensee otherwise reads the repo as NOASSERTION); the `src/strata_lookml/assets/` copy keeps its name. README, docs/testing.md and the sdist include updated; NOTICE added to the sdist include and to `license-files`.
 
 - Security (second commit, from an audit): `_slice_file` refuses an `Active slice:` path that resolves outside `conductor/` (absolute, `..`, symlink; test in tests/test_cli.py); release.yml hardened (read-only default permissions, write only on github-release, no persisted checkout credentials, SHA-pinned actions, pinned hatchling and mcpb). Five lower findings deferred to a follow-up PR.
+- Security (third commit): the same containment now covers `index.md` and `handoff-log.md` in conductor_state (shared `_contained_file`) and every conductor read in `strata validate` (`inside()`; outside paths fail with "points outside the project"); five new tests in tests/test_cli.py fail without the fix. Review: `strata conductor status` refuses a symlinked-out `conductor/`; validate survives symlink loops (RuntimeError on 3.11/3.12). Follow-up: consolidate validate onto conductor_state's parser/helper (validate bounds to the project, status to conductor/), and the deferred `.github/workflows` listing.
 
 ### Gates
 

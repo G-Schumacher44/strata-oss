@@ -167,6 +167,12 @@ def conductor_status(repo: str) -> None:
 
     if not conductor_dir.exists():
         raise click.ClickException("No conductor/ directory found. Run: strata conductor init")
+    try:
+        contained = conductor_dir.resolve().is_relative_to(target)
+    except (OSError, RuntimeError):
+        contained = False
+    if not contained:
+        raise click.ClickException("conductor/ points outside the repo; refusing to read it")
 
     state = read_status(conductor_dir)
 

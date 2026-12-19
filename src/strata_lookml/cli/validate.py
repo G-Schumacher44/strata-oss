@@ -46,6 +46,16 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
     project_deployed = project.exists()
 
     results: list[dict] = []
+    project_real = project.resolve()
+
+    def inside(rel: str) -> Path | None:
+        # conductor/ files and the Active slice path come from the analysed repo, so they are
+        # untrusted: an absolute path, `..` or a symlink must not let a read leave the project.
+        try:
+            path = project / rel
+            return path if path.resolve().is_relative_to(project_real) else None
+        except (OSError, ValueError, RuntimeError):  # RuntimeError: symlink loop on 3.11/3.12
+            return None
 
     def check(name: str, fn):
         try:
@@ -80,7 +90,9 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
     def check_handoff():
         if not project_deployed:
             return "skip", "project directory not found", None
-        f = project / "conductor" / "handoff-log.md"
+        f = inside("conductor/handoff-log.md")
+        if f is None:
+            return "fail", "points outside the project", None
         if not f.exists():
             return "fail", "missing", None
         content = re.sub(r"<!--.*?-->", "", f.read_text(), flags=re.DOTALL).strip()
@@ -100,7 +112,9 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
     def check_handoff_ttl():
         if not project_deployed:
             return "skip", "project directory not found", None
-        f = project / "conductor" / "handoff-log.md"
+        f = inside("conductor/handoff-log.md")
+        if f is None:
+            return "fail", "points outside the project", None
         if not f.exists():
             return "skip", "handoff-log.md missing", None
         content = re.sub(r"<!--.*?-->", "", f.read_text(), flags=re.DOTALL)
@@ -128,7 +142,9 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
     def check_commit_hash():
         if not project_deployed:
             return "skip", "project directory not found", None
-        f = project / "conductor" / "handoff-log.md"
+        f = inside("conductor/handoff-log.md")
+        if f is None:
+            return "fail", "points outside the project", None
         if not f.exists():
             return "skip", "handoff-log.md missing", None
         content = re.sub(r"<!--.*?-->", "", f.read_text(), flags=re.DOTALL)
@@ -177,8 +193,8 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
 
     # ── Active slice + acceptance criteria ────────────────────────────────
     def get_active_slice_rel():
-        index = project / "conductor" / "index.md"
-        if not index.exists():
+        index = inside("conductor/index.md")
+        if index is None or not index.is_file():
             return None
         m = re.search(r"Active slice:\s*(.+)", index.read_text(), re.IGNORECASE)
         if not m:
@@ -211,18 +227,21 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
             return "warn", "could not parse from conductor/index.md", None
         if active_slice_rel.lower().startswith("none"):
             return "pass", active_slice_rel, None
+        if inside(active_slice_rel) is None:
+            return "fail", f"{active_slice_rel} points outside the project", None
         if not (project / active_slice_rel).exists():
             return "fail", f"{active_slice_rel} not found", None
         return "pass", active_slice_rel, None
 
     check("Active slice file", check_active_slice)
 
-    if (
-        active_slice_rel
-        and not active_slice_rel.lower().startswith("none")
-        and (project / active_slice_rel).exists()
-    ):
-        criteria = parse_acceptance_criteria((project / active_slice_rel).read_text())
+    slice_file = (
+        inside(active_slice_rel)
+        if active_slice_rel and not active_slice_rel.lower().startswith("none")
+        else None
+    )
+    if slice_file is not None and slice_file.is_file():
+        criteria = parse_acceptance_criteria(slice_file.read_text())
         if criteria:
             done = sum(1 for ticked, _ in criteria if ticked)
             total = len(criteria)
