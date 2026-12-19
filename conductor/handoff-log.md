@@ -4,7 +4,8 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-18 — release/0.2.0-prep (version 0.2.0; verbatim Apache-2.0 LICENSE + NOTICE)
 
-Commit: (this branch; the PR squash-merges)
+Commit: c35dab1 + review fixups
+  (Latest implementation commit; the PR squash-merges.)
 Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
 Conductor Mode: release prep — no code change.
 Context Budget: low
@@ -20,4 +21,6 @@ Exact Next Steps: philosopher + pre-PR + pre-release reviews, PR into main, twin
 
 ### Gates
 
-See the PR body for this run's pytest / ruff / build / version-check output.
+pytest 748 passed (local venv; submodules initialised; pip + hatchling in the venv for the wheel test); ruff check + format --check clean on src/ tests/ scripts/; `python -m build` OK: wheel `dist-info/licenses/` has LICENSE + NOTICE, sdist has LICENSE, NOTICE, THIRD_PARTY_NOTICES; the release.yml tag check logic passes for 0.2.0 over all six fields; LICENSE diffs byte-equal to apache.org LICENSE-2.0.txt minus its leading blank line.
+Reviews (pre-PR): socrates GO-with-changes, diogenes LEAN, plato COHERENT, artemis SHIP, pre-release GO-with-changes; none blocking. Applied: NOTICE added to the package file lists in README and docs/testing.md.
+Open (operator): `docs/security-hardening.md:6` says "as of 0.1.9" (re-verify the write table before restating it for 0.2.0); the root THIRD_PARTY_NOTICES and the packaged assets/THIRD_PARTY_LICENSES are identical but nothing keeps them in sync; PyPI Trusted Publisher config for release.yml/env `pypi` can't be checked from the repo; first MCP registry listing.
