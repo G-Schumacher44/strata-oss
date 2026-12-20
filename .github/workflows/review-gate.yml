@@ -9,7 +9,14 @@ permissions:
   pull-requests: write
 jobs:
   review:
-    if: ${{ vars.REVIEW_GATE_ENABLED == 'true' && github.event.pull_request.draft == false }}
+    # Dependabot PRs are skipped: their runs only see Dependabot secrets, and keeping the
+    # Claude token out of a path fed by upstream release notes is deliberate. Bumps merge on
+    # the test check plus the operator's own merge. A skipped job reports success to the
+    # required "review" check.
+    if: >-
+      ${{ vars.REVIEW_GATE_ENABLED == 'true'
+      && github.event.pull_request.draft == false
+      && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
