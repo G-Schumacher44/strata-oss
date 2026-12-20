@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / "fixtures"
 ENTERPRISE = REPO_ROOT / "tests" / "lookml" / "enterprise_mono"
@@ -34,7 +36,7 @@ def run(*args, env_extra=None):
 def test_mcp_validate_passes_with_valid_repo(tmp_path):
     result = run("mcp", "validate", env_extra={"STRATA_REPO_PATH": str(FIXTURES)})
     assert result.returncode == 0, result.stderr
-    assert "repo path exists" in result.stdout
+    assert "repo path: exists" in result.stdout
     assert "skills:" in result.stdout
     assert "chart templates:" in result.stdout
 
@@ -237,7 +239,7 @@ def test_bootstrap_allows_saving_bad_path_when_confirmed():
 
 def test_mcp_validate_names_repo_source(tmp_path):
     result = run("mcp", "validate", env_extra={"STRATA_REPO_PATH": str(tmp_path)})
-    assert result.returncode == 0
+    assert result.returncode == 1  # an empty dir exists but has no .lkml files
     assert "from STRATA_REPO_PATH env" in result.stdout
 
 
@@ -349,3 +351,544 @@ def test_clean_repo_never_deletes_output_inside_the_lookml_repo(tmp_path, monkey
     assert result.exit_code == 0, result.output
     assert (repo / "output" / "keep.txt").exists()
     assert not (cwd / "output").exists()
+
+
+def _validate_active_slice(tmp_path, index_line):
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.validate import validate
+
+    conductor = tmp_path / "conductor"
+    conductor.mkdir()
+    (conductor / "slice-01.md").write_text("# Slice\n\n## Acceptance Criteria\n- [x] done\n")
+    (conductor / "index.md").write_text(f"{index_line}\n")
+    result = CliRunner().invoke(validate, ["--project-root", str(tmp_path)])
+    return next(line for line in result.output.splitlines() if "Active slice file" in line)
+
+
+@pytest.mark.parametrize(
+    "index_line",
+    [
+        "Active slice: conductor/slice-01.md",
+        "Active slice: conductor/slice-01.md (review — PR open; design source: conductor/x.md)",
+        "Active slice: `conductor/slice-01.md` (review)",
+    ],
+)
+def test_validate_active_slice_ignores_path_annotation(tmp_path, index_line):
+    line = _validate_active_slice(tmp_path, index_line)
+
+    assert "not found" not in line
+    assert "✗" not in line
+
+
+def test_validate_active_slice_still_fails_on_missing_file(tmp_path):
+    line = _validate_active_slice(tmp_path, "Active slice: conductor/gone.md (review)")
+
+    assert "conductor/gone.md not found" in line
+
+
+# ── strata check (the CI gate) ────────────────────────────────────────────────
+
+THELOOK = REPO_ROOT / "tests" / "lookml" / "thelook"
+GCS = REPO_ROOT / "tests" / "lookml" / "gcs_analytics"
+
+
+def test_check_passes_a_repo_with_findings_by_default():
+    """Findings alone never fail the default gate; thelook has dead code and no schema facts."""
+    result = run(
+        "check",
+        "--repo",
+        str(THELOOK),
+        "--usage-fixture",
+        str(FIXTURES / "playground_usage_facts.json"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "drift not checked" in result.stdout
+
+
+def test_check_fail_on_drift_names_the_drift_ids():
+    result = run(
+        "check",
+        "--repo",
+        str(GCS),
+        "--schema-fixture",
+        str(FIXTURES / "gcs_schema_facts.json"),
+        "--fail-on",
+        "drift",
+    )
+
+    assert result.returncode == 1
+    assert "FAIL [drift] schema:missing_table:acme-analytics.gold_marts.fct_demand_forecast" in (
+        result.stderr
+    )
+
+
+def test_check_fails_on_resolution_error(tmp_path):
+    (tmp_path / "orders.view.lkml").write_text(
+        "view: orders {\n  extends: [gone]\n  dimension: id { sql: ${TABLE}.id ;; }\n}\n",
+        encoding="utf-8",
+    )
+
+    result = run("check", "--repo", str(tmp_path), "--json")
+
+    assert result.returncode == 1
+    failures = json.loads(result.stdout)["failures"]
+    assert [(f["category"], f["id"]) for f in failures] == [
+        ("integrity", "resolution:view:missing_extends_target:gone")
+    ]
+
+
+def test_check_fails_on_a_dir_without_lkml(tmp_path):
+    result = run("check", "--repo", str(tmp_path), "--json")
+
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["code"] == "invalid_input"
+
+
+def test_check_fail_on_without_its_fixture_is_a_usage_error():
+    """A requested category with no signal would pass by construction; refuse it instead."""
+    result = run("check", "--repo", str(GCS), "--fail-on", "drift")
+
+    assert result.returncode == 2
+    assert "--fail-on drift needs --schema-fixture" in result.stderr
+
+
+def test_check_json_is_stable():
+    args = (
+        "check",
+        "--repo",
+        str(ENTERPRISE),
+        "--usage-fixture",
+        str(ENTERPRISE_USAGE),
+        "--fail-on",
+        "zombie-pdt",
+        "--json",
+    )
+    first, second = run(*args), run(*args)
+
+    assert first.returncode == 1
+    assert first.stdout == second.stdout
+    payload = json.loads(first.stdout)
+    payload.pop("source", None)  # run provenance: present whenever the repo is a git checkout
+    assert payload == {
+        "passed": False,
+        "failures": [
+            {
+                "category": "zombie-pdt",
+                "id": "pdt:pdt_attribution_full_funnel",
+                "message": "zombie PDT, 180 builds",
+            },
+            {
+                "category": "zombie-pdt",
+                "id": "pdt:pdt_customer_value_score",
+                "message": "zombie PDT, 120 builds",
+            },
+        ],
+        "counts": {
+            "integrity": 0,
+            "dead-code": 11,
+            "unused-pdt": 0,
+            "zombie-pdt": 2,
+            "drift": None,
+        },
+    }
+
+
+# ── strata check --baseline ──────────────────────────────────────────────────
+
+GCS_FACTS = (
+    "--usage-fixture",
+    str(FIXTURES / "gcs_usage_facts.json"),
+    "--schema-fixture",
+    str(FIXTURES / "gcs_schema_facts.json"),
+)
+
+
+def _write_gcs_baseline(path):
+    result = run("check", "--repo", str(GCS), *GCS_FACTS, "--write-baseline", str(path))
+    assert result.returncode == 0, result.stderr
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_check_baseline_round_trip_passes_fail_on_all(tmp_path):
+    baseline = tmp_path / "baseline.json"
+    document = _write_gcs_baseline(baseline)
+    assert document["version"] == 1
+    assert all(ids == sorted(set(ids)) for ids in document["findings"].values())
+    assert baseline.read_text(encoding="utf-8").endswith("\n")
+
+    result = run(
+        "check",
+        "--repo",
+        str(GCS),
+        *GCS_FACTS,
+        "--fail-on",
+        "all",
+        "--baseline",
+        str(baseline),
+        "--json",
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["baselined"] == sum(len(ids) for ids in document["findings"].values())
+    assert payload["stale_baseline_ids"] == []
+
+
+def test_check_baseline_fails_only_on_a_new_drift_id(tmp_path):
+    baseline = tmp_path / "baseline.json"
+    document = _write_gcs_baseline(baseline)
+    dropped = document["findings"]["drift"].pop()
+    baseline.write_text(json.dumps(document), encoding="utf-8")
+
+    result = run(
+        "check",
+        "--repo",
+        str(GCS),
+        *GCS_FACTS,
+        "--fail-on",
+        "drift",
+        "--baseline",
+        str(baseline),
+        "--json",
+    )
+
+    assert result.returncode == 1
+    assert [f["id"] for f in json.loads(result.stdout)["failures"]] == [dropped]
+
+
+def test_check_baseline_stale_id_warns_without_failing(tmp_path):
+    baseline = tmp_path / "baseline.json"
+    document = _write_gcs_baseline(baseline)
+    document["findings"]["drift"].append("schema:gone:nowhere")
+    baseline.write_text(json.dumps(document), encoding="utf-8")
+    args = (
+        "check",
+        "--repo",
+        str(GCS),
+        *GCS_FACTS,
+        "--fail-on",
+        "all",
+        "--baseline",
+        str(baseline),
+    )
+
+    text, as_json = run(*args), run(*args, "--json")
+
+    assert text.returncode == 0 and as_json.returncode == 0
+    assert "WARN stale baseline id (no longer found): schema:gone:nowhere" in text.stderr
+    assert json.loads(as_json.stdout)["stale_baseline_ids"] == ["schema:gone:nowhere"]
+
+
+def test_check_baseline_never_suppresses_integrity(tmp_path):
+    (tmp_path / "orders.view.lkml").write_text(
+        "view: orders {\n  extends: [gone]\n  dimension: id { sql: ${TABLE}.id ;; }\n}\n",
+        encoding="utf-8",
+    )
+    baseline = tmp_path / "baseline.json"
+    integrity_id = "resolution:view:missing_extends_target:gone"
+    baseline.write_text(
+        json.dumps({"version": 1, "findings": {"drift": [integrity_id]}}), encoding="utf-8"
+    )
+
+    result = run("check", "--repo", str(tmp_path), "--baseline", str(baseline), "--json")
+
+    assert result.returncode == 1
+    assert [f["id"] for f in json.loads(result.stdout)["failures"]] == [integrity_id]
+
+
+@pytest.mark.parametrize("content", [None, "not json", '{"version": 2, "findings": {}}', "[]"])
+def test_check_bad_baseline_is_a_usage_error(tmp_path, content):
+    baseline = tmp_path / "baseline.json"
+    if content is not None:
+        baseline.write_text(content, encoding="utf-8")
+
+    result = run("check", "--repo", str(GCS), "--baseline", str(baseline))
+
+    assert result.returncode == 2
+    assert (
+        str(baseline) in result.stderr
+    )  # our message names the file, not click's "no such option"
+
+
+def _write_baseline_to(path):
+    return run("check", "--repo", str(GCS), *GCS_FACTS, "--write-baseline", str(path))
+
+
+def test_write_baseline_refuses_a_lkml_target(tmp_path):
+    source = tmp_path / "orders.view.lkml"
+    source.write_text("view: orders {}\n", encoding="utf-8")
+
+    result = _write_baseline_to(source)
+
+    assert result.returncode == 2
+    assert source.read_text(encoding="utf-8") == "view: orders {}\n"
+
+
+def test_write_baseline_refuses_a_symlink_to_lkml(tmp_path):
+    source = tmp_path / "orders.view.lkml"
+    source.write_text("view: orders {}\n", encoding="utf-8")
+    link = tmp_path / "baseline.json"
+    link.symlink_to(source)
+
+    result = _write_baseline_to(link)
+
+    assert result.returncode == 2
+    assert link.is_symlink()
+    assert source.read_text(encoding="utf-8") == "view: orders {}\n"
+
+
+def test_write_baseline_overwrites_a_previous_baseline(tmp_path):
+    baseline = tmp_path / "baseline.json"
+    _write_gcs_baseline(baseline)
+    document = json.loads(baseline.read_text(encoding="utf-8"))
+    document["findings"]["drift"].append("schema:gone:nowhere")
+    baseline.write_text(json.dumps(document), encoding="utf-8")
+
+    assert _write_baseline_to(baseline).returncode == 0
+    assert "schema:gone:nowhere" not in baseline.read_text(encoding="utf-8")
+    assert [p.name for p in tmp_path.iterdir()] == ["baseline.json"]
+
+
+def test_write_baseline_refuses_a_non_baseline_file(tmp_path):
+    other = tmp_path / "package.json"
+    other.write_text('{"name": "x"}', encoding="utf-8")
+
+    result = _write_baseline_to(other)
+
+    assert result.returncode == 2
+    assert other.read_text(encoding="utf-8") == '{"name": "x"}'
+
+
+# ── S9: the user's project, never Strata's own tree ───────────────────────────
+
+
+def test_conductor_status_reads_repo_from_env_in_other_cwd(tmp_path, monkeypatch):
+    import shutil
+
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.main import strata_cli
+
+    proj, elsewhere = tmp_path / "proj", tmp_path / "elsewhere"
+    shutil.copytree(REPO_ROOT / "tests" / "fixtures" / "conductor", proj / "conductor")
+    (proj / "conductor" / "slice-99-test-fixture.md").write_text(
+        "# Slice 99: Fixture\nStatus: queued\n"
+    )
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    monkeypatch.setenv("STRATA_REPO_PATH", str(proj))
+    result = CliRunner().invoke(strata_cli, ["conductor", "status"])
+    assert result.exit_code == 0, result.output
+    assert "slice-99-test-fixture" in result.output
+    assert "Slice 99: Fixture" in result.output
+
+
+def test_conductor_state_active_slice_null_on_bootstrap_template(tmp_path):
+    from strata_lookml.bootstrap.plan import apply_plan
+    from strata_lookml.cli.conductor import plan_conductor_init
+    from strata_lookml.conductor_state import read_status
+
+    apply_plan(plan_conductor_init(tmp_path))
+    assert read_status(tmp_path / "conductor")["active_slice"] is None
+
+
+def test_conductor_state_ignores_prose_mention(tmp_path):
+    from strata_lookml.conductor_state import read_status
+
+    (tmp_path / "index.md").write_text("Avoid history unless the active slice requires history.\n")
+    assert read_status(tmp_path)["active_slice"] is None
+
+
+@pytest.mark.parametrize("active", ["{abs}", "../secret.md", "conductor/../secret", "link.md"])
+def test_conductor_state_refuses_a_slice_outside_conductor(tmp_path, active):
+    from strata_lookml.conductor_state import read_status
+
+    secret = tmp_path / "secret.md"
+    secret.write_text("# SECRET TITLE\nStatus: SECRET\n")
+    conductor = tmp_path / "conductor"
+    conductor.mkdir()
+    (conductor / "link.md").symlink_to(secret)
+    (conductor / "index.md").write_text(f"Active slice: {active.format(abs=secret)}\n")
+    status = read_status(conductor)
+    assert status["title"] is None
+    assert status["status"] is None
+
+
+def test_conductor_state_refuses_symlinked_index_and_handoff(tmp_path):
+    from strata_lookml.conductor_state import read_status
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "slice.md").write_text("# SECRET\n")
+    (outside / "index.md").write_text("Active slice: slice.md\n")
+    (outside / "handoff.md").write_text("## Date: x\nExact Next Steps: SECRET-STEP\n\n")
+    conductor = tmp_path / "conductor"
+    conductor.mkdir()
+    (conductor / "slice.md").write_text("# Inside\n")
+    (conductor / "index.md").symlink_to(outside / "index.md")
+    (conductor / "handoff-log.md").symlink_to(outside / "handoff.md")
+    status = read_status(conductor)
+    assert status["active_slice"] is None
+    assert status["latest_handoff"] is None
+    assert status["next_steps"] is None
+
+
+def test_conductor_state_still_reads_files_inside_conductor(tmp_path):
+    from strata_lookml.conductor_state import read_status
+
+    (tmp_path / "slice-01.md").write_text("# Slice one\nStatus: active\n")
+    (tmp_path / "index.md").write_text("Active slice: conductor/slice-01\n")
+    (tmp_path / "handoff-log.md").write_text("## Date: x\nExact Next Steps: next\n\n")
+    status = read_status(tmp_path)
+    assert (status["title"], status["status"]) == ("Slice one", "active")
+    assert status["next_steps"] == "next"
+    assert status["latest_handoff"].startswith("## Date: x")
+
+
+def _validate_output(tmp_path, monkeypatch, project):
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.validate import validate
+
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CONDUCTOR_VALIDATION_LOG", raising=False)
+    return CliRunner().invoke(validate, ["--project-root", str(project)], env={"CI": "1"}).output
+
+
+@pytest.mark.parametrize("active", ["{abs}", "../secret.md", "conductor/link.md"])
+def test_validate_refuses_an_active_slice_outside_the_project(tmp_path, monkeypatch, active):
+    secret = tmp_path / "secret.md"
+    secret.write_text("# S\n\n## Acceptance Criteria\n- [ ] SECRET-ITEM\n")
+    project = tmp_path / "proj"
+    (project / "conductor").mkdir(parents=True)
+    (project / "conductor" / "link.md").symlink_to(secret)
+    (project / "conductor" / "index.md").write_text(f"Active slice: {active.format(abs=secret)}\n")
+    output = _validate_output(tmp_path, monkeypatch, project)
+    assert "SECRET-ITEM" not in output
+    assert "points outside the project" in output
+
+
+def test_validate_refuses_a_symlinked_handoff_log(tmp_path, monkeypatch):
+    secret = tmp_path / "handoff.md"
+    secret.write_text("## Date: 2026-01-02\nCommit: deadbee1\nExact Next Steps: x\n" + "pad " * 20)
+    project = tmp_path / "proj"
+    (project / "conductor").mkdir(parents=True)
+    (project / "conductor" / "handoff-log.md").symlink_to(secret)
+    output = _validate_output(tmp_path, monkeypatch, project)
+    assert "deadbee1" not in output
+    assert "d old" not in output
+    assert "points outside the project" in output
+
+
+def test_validate_survives_a_symlink_loop(tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    conductor = project / "conductor"
+    conductor.mkdir(parents=True)
+    (conductor / "a").symlink_to(conductor / "b")
+    (conductor / "b").symlink_to(conductor / "a")
+    (conductor / "index.md").symlink_to(conductor / "a")
+    (conductor / "handoff-log.md").symlink_to(conductor / "a")
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.validate import validate
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CONDUCTOR_VALIDATION_LOG", raising=False)
+    result = CliRunner().invoke(validate, ["--project-root", str(project)], env={"CI": "1"})
+    assert not isinstance(result.exception, RuntimeError), result.exception
+
+
+def test_conductor_status_refuses_a_symlinked_conductor_dir(tmp_path):
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.main import strata_cli
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "handoff-log.md").write_text("## Date: x\nExact Next Steps: SECRET-STEP\n\n")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "conductor").symlink_to(outside)
+    result = CliRunner().invoke(strata_cli, ["conductor", "status", "--repo", str(repo)])
+    assert result.exit_code != 0
+    assert "SECRET-STEP" not in result.output
+    assert "points outside the repo" in result.output
+
+
+def test_mcp_conductor_status_refuses_a_symlinked_conductor_dir(tmp_path):
+    from strata_lookml.errors import InvalidInput
+    from strata_lookml.mcp.tools import strata_conductor_status
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "handoff-log.md").write_text("## Date: x\nExact Next Steps: SECRET-STEP\n\n")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "conductor").symlink_to(outside)
+    with pytest.raises(InvalidInput, match="points outside the repo"):
+        strata_conductor_status(repo / "conductor")
+
+
+def test_cli_and_mcp_conductor_status_agree(tmp_path):
+    import shutil
+
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.main import strata_cli
+    from strata_lookml.mcp.tools import strata_conductor_status
+
+    shutil.copytree(REPO_ROOT / "tests" / "fixtures" / "conductor", tmp_path / "conductor")
+    state = strata_conductor_status(tmp_path / "conductor")
+    result = CliRunner().invoke(strata_cli, ["conductor", "status", "--repo", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert state["active_slice"] == "slice-99-test-fixture"
+    assert f"Active slice : {state['active_slice']}" in result.output
+    assert state["next_steps"] in result.output
+
+
+def test_validate_check_replay_without_file_fails_in_user_project(tmp_path):
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.validate import validate
+
+    result = CliRunner().invoke(
+        validate, ["--project-root", str(tmp_path), "--check-replay"], env={"CI": "1"}
+    )
+    line = next(ln for ln in result.output.splitlines() if "Replay facts valid" in ln)
+    assert "✗" in line and "pass --replay" in line
+
+
+def test_lint_hidden_but_invocable():
+    assert "lint" not in run("--help").stdout
+    assert "ruff" in run("lint", "--help").stdout.lower()
+
+
+def test_generate_schema_repo_shows_envvar():
+    assert "STRATA_REPO_PATH" in run("generate-schema", "--help").stdout
+
+
+def test_validate_writes_nothing_into_the_project(tmp_path, monkeypatch):
+    import hashlib
+
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.validate import validate
+
+    home, proj = tmp_path / "home", tmp_path / "proj"
+    home.mkdir()
+    proj.mkdir()
+    (proj / "stuff.txt").write_text("x")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CONDUCTOR_VALIDATION_LOG", raising=False)
+    before = sorted(p.relative_to(proj) for p in proj.rglob("*"))
+    CliRunner().invoke(validate, ["--project-root", str(proj)], env={"CI": "1"})
+    assert sorted(p.relative_to(proj) for p in proj.rglob("*")) == before
+    digest = hashlib.sha256(str(proj.resolve()).encode()).hexdigest()[:12]
+    log = home / ".strata" / "logs" / f"validation-proj-{digest}.log"
+    assert log.read_text().count("\n") == 2  # header + one row
+    assert oct(log.stat().st_mode & 0o777) == "0o600"
+    assert oct(log.parent.stat().st_mode & 0o777) == "0o700"

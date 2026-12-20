@@ -12,16 +12,22 @@ from pathlib import Path
 
 import click
 
+from strata_lookml.config import ensure_private_dir, load_repo_path, repo_key, strata_home
+
 
 @click.command("validate")
 @click.option(
     "--project-root",
     default=None,
     envvar="CONDUCTOR_PROJECT_ROOT",
-    help="Project root to validate (defaults to repo root)",
+    help="Project root to validate (default: STRATA_REPO_PATH / configured repo / cwd)",
 )
 @click.option("--check-replay", is_flag=True, help="Also validate tests/fixtures/replay_facts.json")
-@click.option("--replay", default=None, help="Path to replay facts JSON (used with --check-replay)")
+@click.option(
+    "--replay",
+    default=None,
+    help="Replay facts JSON (with --check-replay; default: <project>/tests/fixtures/replay_facts.json if present)",
+)
 def validate(project_root: str | None, check_replay: bool, replay: str | None) -> None:
     """Validate the Conductor spine and (optionally) replay L1 facts.
 
@@ -35,11 +41,21 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
     strata validate --check-replay
     strata validate --project-root /path/to/my-project
     """
-    repo_root = Path(__file__).resolve().parents[3]
-    project = Path(project_root).expanduser().resolve() if project_root else repo_root
+    project = Path(project_root).expanduser().resolve() if project_root else load_repo_path()
+    repo_root = project
     project_deployed = project.exists()
 
     results: list[dict] = []
+    project_real = project.resolve()
+
+    def inside(rel: str) -> Path | None:
+        # conductor/ files and the Active slice path come from the analysed repo, so they are
+        # untrusted: an absolute path, `..` or a symlink must not let a read leave the project.
+        try:
+            path = project / rel
+            return path if path.resolve().is_relative_to(project_real) else None
+        except (OSError, ValueError, RuntimeError):  # RuntimeError: symlink loop on 3.11/3.12
+            return None
 
     def check(name: str, fn):
         try:
@@ -50,7 +66,7 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
 
     # ── Spine structure ───────────────────────────────────────────────────
     check(
-        "project/ directory",
+        "project directory",
         lambda: (
             ("pass", "", None)
             if project_deployed
@@ -60,9 +76,9 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
 
     for rel in ["AGENTS.md", "conductor/index.md", "conductor/handoff-log.md"]:
         check(
-            f"project/{rel}",
+            rel,
             lambda p=rel: (
-                ("skip", "project/ not deployed", None)
+                ("skip", "project directory not found", None)
                 if not project_deployed
                 else ("pass", "", None)
                 if (project / p).exists()
@@ -73,8 +89,10 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
     # ── Handoff format ────────────────────────────────────────────────────
     def check_handoff():
         if not project_deployed:
-            return "skip", "project/ not deployed", None
-        f = project / "conductor" / "handoff-log.md"
+            return "skip", "project directory not found", None
+        f = inside("conductor/handoff-log.md")
+        if f is None:
+            return "fail", "points outside the project", None
         if not f.exists():
             return "fail", "missing", None
         content = re.sub(r"<!--.*?-->", "", f.read_text(), flags=re.DOTALL).strip()
@@ -93,8 +111,10 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
 
     def check_handoff_ttl():
         if not project_deployed:
-            return "skip", "project/ not deployed", None
-        f = project / "conductor" / "handoff-log.md"
+            return "skip", "project directory not found", None
+        f = inside("conductor/handoff-log.md")
+        if f is None:
+            return "fail", "points outside the project", None
         if not f.exists():
             return "skip", "handoff-log.md missing", None
         content = re.sub(r"<!--.*?-->", "", f.read_text(), flags=re.DOTALL)
@@ -121,8 +141,10 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
 
     def check_commit_hash():
         if not project_deployed:
-            return "skip", "project/ not deployed", None
-        f = project / "conductor" / "handoff-log.md"
+            return "skip", "project directory not found", None
+        f = inside("conductor/handoff-log.md")
+        if f is None:
+            return "fail", "points outside the project", None
         if not f.exists():
             return "skip", "handoff-log.md missing", None
         content = re.sub(r"<!--.*?-->", "", f.read_text(), flags=re.DOTALL)
@@ -160,7 +182,7 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
     # ── CI workflow stub ──────────────────────────────────────────────────
     def check_ci_stub():
         if not project_deployed:
-            return "skip", "project/ not deployed", None
+            return "skip", "project directory not found", None
         workflows = project / ".github" / "workflows"
         if not workflows.exists() or not any(workflows.iterdir()):
             return "warn", "no .github/workflows — stub recommended", None
@@ -171,11 +193,16 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
 
     # ── Active slice + acceptance criteria ────────────────────────────────
     def get_active_slice_rel():
-        index = project / "conductor" / "index.md"
-        if not index.exists():
+        index = inside("conductor/index.md")
+        if index is None or not index.is_file():
             return None
         m = re.search(r"Active slice:\s*(.+)", index.read_text(), re.IGNORECASE)
-        return m.group(1).strip() if m else None
+        if not m:
+            return None
+        # index.md may annotate the path ("path.md (review — PR open; ...)"): take the first
+        # whitespace-delimited token, tolerating markdown backticks around it.
+        value = m.group(1).strip()
+        return value.split()[0].strip("`") if value else None
 
     def parse_acceptance_criteria(content):
         m = re.search(r"##\s+Acceptance Criteria(.*?)(?=\n##|\Z)", content, re.DOTALL)
@@ -195,23 +222,26 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
 
     def check_active_slice():
         if not project_deployed:
-            return "skip", "project/ not deployed", None
+            return "skip", "project directory not found", None
         if not active_slice_rel:
             return "warn", "could not parse from conductor/index.md", None
         if active_slice_rel.lower().startswith("none"):
             return "pass", active_slice_rel, None
+        if inside(active_slice_rel) is None:
+            return "fail", f"{active_slice_rel} points outside the project", None
         if not (project / active_slice_rel).exists():
             return "fail", f"{active_slice_rel} not found", None
         return "pass", active_slice_rel, None
 
     check("Active slice file", check_active_slice)
 
-    if (
-        active_slice_rel
-        and not active_slice_rel.lower().startswith("none")
-        and (project / active_slice_rel).exists()
-    ):
-        criteria = parse_acceptance_criteria((project / active_slice_rel).read_text())
+    slice_file = (
+        inside(active_slice_rel)
+        if active_slice_rel and not active_slice_rel.lower().startswith("none")
+        else None
+    )
+    if slice_file is not None and slice_file.is_file():
+        criteria = parse_acceptance_criteria(slice_file.read_text())
         if criteria:
             done = sum(1 for ticked, _ in criteria if ticked)
             total = len(criteria)
@@ -256,13 +286,16 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
 
     # ── Replay facts (optional) ───────────────────────────────────────────
     if check_replay:
+        default_replay = project / "tests" / "fixtures" / "replay_facts.json"
         replay_path = (
             Path(replay).expanduser().resolve()
             if replay
-            else (repo_root / "tests" / "fixtures" / "replay_facts.json")
+            else (default_replay if default_replay.exists() else None)
         )
 
         def check_replay_facts():
+            if replay_path is None:
+                return "fail", "no replay facts — pass --replay <file>", None
             if not replay_path.exists():
                 return "fail", f"replay facts not found: {replay_path}", None
             from strata_lookml.l1.provider import UsageFacts
@@ -283,13 +316,20 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
         from datetime import datetime
 
         env_path = os.environ.get("CONDUCTOR_VALIDATION_LOG")
-        log_path = Path(env_path) if env_path else (project / "conductor" / ".validation-log")
+        if env_path:
+            log_path = Path(env_path)
+        else:
+            # Never write into the user's project: the log lives under ~/.strata/logs/.
+            log_dir = strata_home() / "logs"
+            ensure_private_dir(log_dir, tighten=True)
+            log_path = log_dir / f"validation-{repo_key(project)}.log"
         status = "reject" if failed_count > 0 else "pass"
         ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         row = f"{ts},{status},{passed_count},{warned_count},{failed_count},{skipped_count}\n"
         new_file = not log_path.exists()
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(log_path, "a", encoding="utf-8") as fh:
+        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
             if new_file:
                 fh.write("timestamp,status,passed,warnings,failed,skipped\n")
             fh.write(row)

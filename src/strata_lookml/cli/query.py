@@ -9,6 +9,7 @@ from typing import Any
 
 import click
 
+from strata_lookml.cli._contract import JsonCommand
 from strata_lookml.config import load_repo_path
 
 
@@ -62,20 +63,25 @@ _schema_opt = click.option(
 )
 
 
-@query.command("field")
+@query.command("field", cls=JsonCommand)
 @click.argument("view")
-@click.argument("field")
+@click.argument("field", required=False)
 @_repo_opt
 @_usage_opt
 @_schema_opt
 def query_field(
-    view: str, field: str, repo: str | None, usage_fixture: str | None, schema_fixture: str | None
+    view: str,
+    field: str | None,
+    repo: str | None,
+    usage_fixture: str | None,
+    schema_fixture: str | None,
 ) -> None:
     """Show a field's full definition: type, SQL, tags, and usage.
 
     \b
     Example:
       strata query field orders total_revenue
+      strata query field orders.total_revenue
     """
     graph = _build(repo, usage_fixture, schema_fixture)
     from strata_lookml.mcp.tools import strata_query_field
@@ -84,24 +90,28 @@ def query_field(
     click.echo(json.dumps(result, indent=2, default=str))
 
 
-@query.command("explore")
+@query.command("explore", cls=JsonCommand)
 @click.argument("explore")
-@click.argument("model")
+@click.argument("model", required=False)
 @_repo_opt
 @_usage_opt
 @_schema_opt
 def query_explore(
     explore: str,
-    model: str,
+    model: str | None,
     repo: str | None,
     usage_fixture: str | None,
     schema_fixture: str | None,
 ) -> None:
     """Show an explore's join graph, base view, and field count.
 
+    MODEL is optional when the explore name is unique; MODEL.EXPLORE also works.
+
     \b
     Example:
       strata query explore orders enterprise
+      strata query explore enterprise.orders
+      strata query explore orders
     """
     graph = _build(repo, usage_fixture, schema_fixture)
     from strata_lookml.mcp.tools import strata_explore_deps
@@ -110,13 +120,44 @@ def query_explore(
     click.echo(json.dumps(result, indent=2, default=str))
 
 
-@query.command("orphans")
+@query.command("object", cls=JsonCommand)
+@click.argument("kind", type=click.Choice(["explore", "view", "pdt", "table", "field"]))
+@click.argument("name")
+@_repo_opt
+@_usage_opt
+@_schema_opt
+def query_object(
+    kind: str,
+    name: str,
+    repo: str | None,
+    usage_fixture: str | None,
+    schema_fixture: str | None,
+) -> None:
+    """Show one object's lineage, findings, coverage and usage in one read.
+
+    NAME is model.explore, a view or PDT name, dataset.table, or view.field. For explores,
+    content counts dashboards and looks viewed in the usage window; null means usage was
+    not checked.
+
+    \b
+    Example:
+      strata query object explore enterprise.orders --usage-fixture usage.json
+      strata query object field orders.id
+    """
+    graph = _build(repo, usage_fixture, schema_fixture)
+    from strata_lookml.mcp.tools import strata_object
+
+    result = strata_object(graph, kind, name)
+    click.echo(json.dumps(result, indent=2, default=str))
+
+
+@query.command("orphans", cls=JsonCommand)
 @click.option(
     "--kind",
     default="all",
-    type=click.Choice(["all", "explore", "view", "field"]),
+    type=click.Choice(["all", "view"]),
     show_default=True,
-    help="Filter by node kind",
+    help="Filter by node kind (only orphan views are detected)",
 )
 @_repo_opt
 @_usage_opt
@@ -124,7 +165,7 @@ def query_explore(
 def query_orphans(
     kind: str, repo: str | None, usage_fixture: str | None, schema_fixture: str | None
 ) -> None:
-    """List orphaned explores, views, or fields with no live dependencies."""
+    """List orphaned views (no explore uses them as base, join, or extends ancestor)."""
     graph = _build(repo, usage_fixture, schema_fixture)
     from strata_lookml.mcp.tools import strata_list_orphans
 
@@ -132,7 +173,7 @@ def query_orphans(
     click.echo(json.dumps(result, indent=2, default=str))
 
 
-@query.command("impact")
+@query.command("impact", cls=JsonCommand)
 @click.argument("physical_table")
 @_repo_opt
 @_usage_opt
@@ -142,11 +183,13 @@ def query_impact(
 ) -> None:
     """Show every view, explore, and field affected by a physical table change.
 
-    Use before dropping a BQ column or renaming a table.
+    Use before dropping a BQ column or renaming a table. A unique table or dataset.table
+    suffix resolves to the full name, which the result echoes.
 
     \b
     Example:
       strata query impact acme-data.analytics.orders
+      strata query impact orders
     """
     graph = _build(repo, usage_fixture, schema_fixture)
     from strata_lookml.mcp.tools import strata_impact
@@ -155,7 +198,7 @@ def query_impact(
     click.echo(json.dumps(result, indent=2, default=str))
 
 
-@query.command("scope")
+@query.command("scope", cls=JsonCommand)
 @click.argument("files", nargs=-1, required=True)
 @_repo_opt
 @_usage_opt
@@ -163,8 +206,9 @@ def query_impact(
 def query_scope(
     files: tuple[str, ...], repo: str | None, usage_fixture: str | None, schema_fixture: str | None
 ) -> None:
-    """Show which explores are impacted by a set of changed .lkml files.
+    """Show which explores are impacted by a set of changed objects.
 
+    Each FILE may be a .lkml path, kind:name (view:orders), or a bare view name.
     Use before merging a PR to know what needs revalidation.
 
     \b
@@ -174,21 +218,11 @@ def query_scope(
     graph = _build(repo, usage_fixture, schema_fixture)
     from strata_lookml.mcp.tools import strata_validation_scope
 
-    def _file_to_changed(f: str) -> str:
-        stem = Path(f).name
-        if ".view." in stem:
-            return f"view:{stem.split('.view.')[0]}"
-        if ".model." in stem:
-            return f"model:{stem.split('.model.')[0]}"
-        if ".explore." in stem:
-            return f"explore:{stem.split('.explore.')[0]}"
-        return f"view:{Path(f).stem}"
-
-    result = strata_validation_scope(graph, [_file_to_changed(f) for f in files])
+    result = strata_validation_scope(graph, list(files))
     click.echo(json.dumps(result, indent=2, default=str))
 
 
-@query.command("find-field")
+@query.command("find-field", cls=JsonCommand)
 @click.argument("query")
 @click.option(
     "--kind",
@@ -223,7 +257,7 @@ def query_find_field(
     click.echo(json.dumps(result, indent=2, default=str))
 
 
-@query.command("view-sources")
+@query.command("view-sources", cls=JsonCommand)
 @click.option("--model", default=None, help="Restrict to views reachable from a specific model")
 @_repo_opt
 @_usage_opt
@@ -250,7 +284,7 @@ def query_view_sources(
     click.echo(json.dumps(result, indent=2, default=str))
 
 
-@query.command("navigate")
+@query.command("navigate", cls=JsonCommand)
 @click.argument("anchor")
 @click.option("--model", default=None, help="Narrow scope to a specific model")
 @click.option("--ticket", default=None, help="Ticket description — infers change type")
@@ -316,10 +350,6 @@ def query_navigate(
         if out_path:
             Path(out_path).write_text(_navigate_markdown(anchor, brief), encoding="utf-8")
             click.secho(f"Wrote {out_path}", fg="green", err=True)
-        return
-
-    if "error" in brief:
-        click.secho(f"Not found: {brief['error']}", fg="red")
         return
 
     for line in _navigate_lines(anchor, brief):
@@ -405,9 +435,6 @@ def _navigate_lines(anchor: str, brief: dict[str, Any]) -> list[str]:
 
 def _navigate_markdown(anchor: str, brief: dict[str, Any]) -> str:
     """Render the brief as a portable markdown artifact."""
-    if "error" in brief:
-        return f"# Navigator Brief — `{anchor}`\n\n> Not found: {brief['error']}\n"
-
     md = [f"# Navigator Brief — `{anchor}`", "", f"**Anchor type:** {brief['anchor_type']}"]
     if brief.get("change_type"):
         md.append(f"**Change type:** {brief['change_type']}")
@@ -497,7 +524,7 @@ def _render_navigate_chart(anchor: str, brief: dict[str, Any], open_browser: boo
         webbrowser.open(f"file://{result['path']}")
 
 
-@query.command("status")
+@query.command("status", cls=JsonCommand)
 @_repo_opt
 @_usage_opt
 @_schema_opt

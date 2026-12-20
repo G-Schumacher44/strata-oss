@@ -34,7 +34,7 @@ semantic-layer change is safe:
 ## What Strata Is
 
 Strata is a local **MCP** server and **CLI** toolkit. Point it at your **LookML** repo. Your AI client
-gets **18 analysis tools** (17 read-only, 1 sandboxed chart renderer), **15 domain skills** with
+gets **19 analysis tools** (18 read-only, 1 sandboxed chart renderer), **15 domain skills** with
 structured investigation procedures, and a pre-built graph of your resolved LookML dependency
 structure, enriched with BigQuery usage and schema facts. Offline-first: connecting to your Looker instance is preferred but optional; no credentials are required to start.
 
@@ -100,10 +100,18 @@ install in Claude Desktop is attached to each [GitHub Release](https://github.co
 # Install the CLI + MCP server (or prefix each command with `uvx --from strata-lookml`)
 pipx install strata-lookml
 
-# Bootstrap your repo — creates conductor/, .mcp.json, and config
-strata bootstrap --repo /path/to/your/lookml
+# Bootstrap your repo — creates conductor/, .mcp.json, and config.
+# --yes runs without prompts (scripts, agents, CI); --dry-run prints the plan first.
+# Writes are all-or-nothing: a failure leaves the repo as it was.
+strata bootstrap --repo /path/to/your/lookml --yes \
+  --bq-project my-project --usage-fixture usage_facts.json --schema-fixture schema_facts.json
 
+# Cloned this repo to try the bundled playgrounds? Fetch their submodules first:
+git submodule update --init --recursive
 ```
+
+Without `--yes`, bootstrap prompts and needs a terminal (otherwise it exits 2 before writing
+anything). `strata mcp config --client claude` prints the same `.mcp.json` bootstrap writes.
 
 Wire your AI client (Claude Code, Cursor, Gemini). `.mcp.json` is written by bootstrap, or add it manually:
 
@@ -161,7 +169,7 @@ export STRATA_SCHEMA_FIXTURE=tests/fixtures/enterprise_schema_facts.json
 
 ```bash
 $ strata check
-Strata scenario gates passed.
+Strata check passed (integrity 0, dead-code 11, unused-pdt 0, zombie-pdt 2, drift 14).
 
 $ strata query status
 {
@@ -183,12 +191,18 @@ $ strata outputs --out /tmp/strata-demo
 
 $ strata mcp validate
   repo:       .../tests/lookml/enterprise_mono  (from STRATA_REPO_PATH env)
-  ✓ repo path exists
-  ✓ IR cache found (age: 2235s)
+  ✓ repo path: exists
+  ✓ LookML parse: 41 nodes (3 models, 9 views, 12 explores, 17 fields)
+  ~ IR cache: not built yet
+    The server builds it on start; `strata build` pre-warms it.
   ✓ skills: 15 found
   ✓ chart templates: 4 found
-  ~ BQ project: not set (gcloud default will be used; set bq_project in ~/.strata/config.json for 2-part table names)
-  ✗ Looker token missing — run `strata auth login`
+  ~ usage facts: STRATA_USAGE_FIXTURE not set
+    usage-backed checks will report usage_checked=false.
+  ~ BQ project: not set (gcloud default will be used)
+    set bq_project in ~/.strata/config.json for 2-part table names
+  ~ Looker token: missing
+    Only needed for --looker-url; `strata auth login` creates it.
 
   MCP server is ready.
 ```
@@ -207,11 +221,7 @@ Strata utilizes **Ruff** for linting/formatting and **Mypy** for type checking.
 **Linting and type checking:**
 
 ```bash
-# Run both ruff and mypy
-strata lint
-
-# Fix safe violations automatically
-strata lint --fix --format
+ruff check . && ruff format --check . && mypy src
 ```
 
 Install pre-commit hooks to run checks automatically on every commit:
@@ -294,12 +304,59 @@ graph. Every view, explore, and field that depends on it — with content refere
 ### CI Gate
 
 ```bash
-strata check --repo . --usage-fixture usage_facts.json
+strata check --repo . --usage-fixture usage_facts.json --schema-fixture schema_facts.json
 ```
 
-Exits 0 if all gates pass. No Looker instance, no credentials, no flaky API calls. Every PR
-gets deterministic coverage: extends chains resolved, dead code counted, drift checked,
-validation scope computed.
+No Looker instance, no credentials, no flaky API calls. By default the gate fails only on
+integrity: a missing repo or no `.lkml` files, an unresolved `extends` (missing target or
+cycle), or a verdict that breaks the evidence contract. Dead code, unused and zombie PDTs, and
+schema drift are counted and printed; add `--fail-on` to make any of them fail the build:
+
+```bash
+strata check --repo . --schema-fixture schema_facts.json --fail-on drift
+strata check --repo . --usage-fixture usage_facts.json --schema-fixture schema_facts.json --fail-on all
+```
+
+Categories: `dead-code`, `unused-pdt`, `zombie-pdt`, `drift` (comma-separated), or `all` /
+`none` (default). The usage categories need `--usage-fixture` and `drift` needs
+`--schema-fixture`; asking for one without its fixture is a usage error, never a silent pass.
+Exit codes: `0` passed, `1` gate failed, `2` usage error. `--json` prints
+`{"passed", "failures": [{"category", "id", "message"}], "counts"}`; `counts` has every
+category, `null` where its fixture was not loaded.
+
+**Adopting on a legacy repo.** Record today's findings once, commit the file, and gate on new
+ones only:
+
+```bash
+strata check --repo . --usage-fixture usage_facts.json --schema-fixture schema_facts.json \
+  --write-baseline strata-baseline.json          # commit strata-baseline.json
+strata check --repo . --usage-fixture usage_facts.json --schema-fixture schema_facts.json \
+  --fail-on all --baseline strata-baseline.json  # fails only on findings not in the baseline
+```
+
+The baseline is JSON (`{"version": 1, "findings": {category: [sorted ids]}}`), sorted so it
+diffs cleanly. Baselined ids are subtracted before `--fail-on` applies. Ids that no longer
+exist are listed as stale (a warning, and `stale_baseline_ids` in `--json`; never a failure) so
+you can regenerate and shrink the file. Integrity failures are never baselined. A missing or
+unparseable baseline is a usage error (exit `2`). With `--baseline`, `--json` also reports
+`baselined`, the number of findings it suppressed.
+
+**What does my branch change?** In Looker dev mode your work is a git branch, and Strata
+analyses whatever is checked out; usage evidence always comes from production. `strata diff`
+compares two refs against the same fixtures and classifies every finding id as new, fixed or
+unchanged:
+
+```bash
+strata diff main --usage-fixture usage_facts.json                  # main vs your working tree
+strata diff origin/main my-branch --usage-fixture usage_facts.json --fail-on-new --json
+```
+
+`--fail-on-new` exits `1` if the head introduces any finding (a CI check for "does this PR add
+dead code?"). `--json` prints `{"base": {"ref", "commit"}, "head": {...}, "new": [records],
+"fixed": [records], "unchanged_count"}`. Refs are exported read-only with `git archive` into a
+temp directory, so nothing is created in your repo; `git archive` leaves out submodule
+contents. Every `strata check --json` and `strata build` also records the analysed
+`source: {commit, branch, dirty}` when the repo is a git checkout.
 
 <details>
 <summary>How does Strata fit with existing tools?</summary>
@@ -321,35 +378,43 @@ tools are complementary layers, not competitors.
 
 ### Dashboard
 
-`strata dashboard` builds all 8 output artifacts and serves a self-contained HTML observability
-panel at `localhost:8765`. No JavaScript framework, no CDN — all JS is bundled locally so it
-works in air-gapped or corp-network environments.
+`strata workbench` (alias: `strata dashboard`) serves a local triage workbench at
+`127.0.0.1:8765`: a page per finding and per explore, view, PDT, table and field, at stable URLs,
+read from the same IR cache as the MCP server. It opens on **Findings**, the triage list: status
+tabs (New, Acknowledged, Baselined, Fixed, Not checked, All) with counts, category chips, a text
+filter and 200 rows per page, all plain links and query strings, so it works without JavaScript.
+With JavaScript the list is keyboard-driven (`j`/`k` move, `Enter` open, `x` select, `/` filter,
+`f` category, `1`–`6` tabs, `c` copy a PR comment, `y` copy `file:line`, `?` the full map).
+`a`/`u` (or the Acknowledge buttons, here and on detail pages) acknowledge or withdraw, with an
+optional note; without JavaScript the pages are read-only and `strata ack` / `strata unack` are
+the write path. Both write the same `~/.strata/triage/` store. **Graph** (`/graph?focus=<node-id>`)
+draws one object's neighbourhood: what it reads and what reads it, one hop by default, two hops per
+direction and siblings on request, capped at 40 nodes; click a node to open its page. **⌘K /
+Ctrl-K** on any page jumps to any explore, view, PDT, table, field or finding by fuzzy name (on the
+graph it refocuses the graph); `/search?q=` is the same match without JavaScript.
 
-The dashboard has four panels:
-
-- **Overview** — KPI tiles (active explores, dead artifacts, total PDT cost, schema drift hits) + the full dependency graph
-- **Dead Code Register** — every flagged explore and view with dual-evidence badges (structural + usage). Click any node to see what backs it.
-- **PDT Ledger** — cost per PDT per period, zombie vs. active status, which explores reference each PDT
-- **Schema Drift** — missing columns/tables per view, mapped back to physical table and connection
+`strata workbench --out DIR` (or `strata dashboard --out DIR`) writes the same workbench as one
+read-only, self-contained file, `DIR/dashboard.html`, for a CI artifact or a demo site: every
+Findings tab and category, the Overview, every explore, view, PDT, table and finding page, the
+graph and ⌘K, rendered by the same code as the server and switched by `#/<route>` links
+(`dashboard.html#/explore/sales.orders`). It opens over `file://`, fetches nothing, and has no
+acknowledge controls: statuses come from `--baseline` alone. Links to the old single-page
+dashboard (`dashboard.html#<finding id>`) still land on that finding. No JavaScript framework, no
+CDN — all JS is bundled locally so it works in air-gapped or corp-network environments.
 
 ```bash
-strata dashboard \
+strata workbench \
   --repo tests/lookml/enterprise_mono \
   --usage-fixture tests/fixtures/enterprise_usage_facts.json \
-  --schema-fixture tests/fixtures/enterprise_schema_facts.json
+  --schema-fixture tests/fixtures/enterprise_schema_facts.json \
+  --baseline strata-baseline.json \
+  --out output/enterprise_mono
 ```
 
-![Strata dashboard overview — enterprise_mono synthetic demo fixture: 23 active explores (11 dead), 11 dead artifacts, 14,242 queries, $63,755.94 estimated PDT cost/30d, 14 schema drift records, and the full dependency graph with zombie PDT diamonds in purple](https://raw.githubusercontent.com/G-Schumacher44/strata-oss/main/docs/assets/dashboard-overview.png)
-
-*enterprise_mono — 34 explores, 19 models, 30-day window. Green = active explore, red = dead explore, blue = view, orange = unused PDT, **purple = zombie PDT**, gray = physical table.*
-
-![Dependency graph zoomed on dead_finance_v2 — rendered dead-red with a DEPRECATE badge and QUERY COUNT: 0 in the node detail panel](https://raw.githubusercontent.com/G-Schumacher44/strata-oss/main/docs/assets/graph-dead-explore.png)
-
-*`dead_finance_v2` selected — rendered dead-red with a **deprecate** verdict and QUERY COUNT: 0 in the node detail. Its backing PDT, `pdt_attribution_full_funnel`, is the purple zombie diamond in the full graph above, rebuilding at ~$45,000/month (estimated fixture data) to serve it.*
-
-![PDT Cost Ledger (synthetic demo fixture) — pdt_attribution_full_funnel flagged ⚠ ZOMBIE at $45,000/mo and pdt_customer_value_score at $18,750/mo, each citing its dead consumer explore, above the Cleanup Roadmap's KILL PDT actions](https://raw.githubusercontent.com/G-Schumacher44/strata-oss/main/docs/assets/dashboard-pdt-section.png)
-
-*PDT Cost Ledger — both zombie PDTs flagged ⚠ with their monthly cost and the dead explores that consume them, above the Cleanup Roadmap's KILL actions. Every verdict carries evidence links; the Dead Code Register panel (visible at top) applies the same dual-evidence rule — structural and usage tags both required before anything is flagged.*
+Size and speed, measured on synthetic copies of `enterprise_mono` (M4 Mac mini): the fixture
+itself exports 1.6 MB in 0.1 s; 20 copies (400 views, 3,920 fields, 540 findings, about the p95
+public LookML repo) 14.8 MB in 2.8 s; 50 copies (1,000 views, 9,800 fields, 1,350 findings)
+35.7 MB in 16 s. `tests/test_workbench_export.py` caps both.
 
 <details>
 <summary>How it works — L0 → L1 → L2 pipeline</summary>
@@ -378,14 +443,16 @@ LookML repo (read-only clone)
         │
         ├── JSON artifacts   catalog / dead code / PDT ledger / drift / impact
         ├── HTML dashboard   strata dashboard
-        ├── MCP server       18 tools (17 read-only + 1 sandboxed render), stdio, any MCP client
+        ├── MCP server       19 tools (18 read-only + 1 sandboxed render), stdio, any MCP client
         └── CLI              strata check / outputs / build / validate
 ```
 
 L0 never calls any LLM or external API — pure offline deterministic Python. L1 enrichment
 is offline by default (fixture JSON); live Looker System Activity API access is opt-in via
-`strata auth login`. The MCP server transport is stdio-only — no HTTP server, no cloud
-dependency. All analysis runs against a read-only clone.
+`strata auth login`. The MCP server transport is stdio-only — it opens no port and has no cloud
+dependency (`strata workbench` / `strata dashboard` is the one command that runs a local web server, on `127.0.0.1`).
+Strata never modifies `.lkml` files; the local files it does write are listed in
+[Security Hardening](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/security-hardening.md#what-strata-reads-and-writes).
 
 </details>
 
@@ -413,9 +480,11 @@ dependencies that are hard to traverse programmatically. LookML's structure is w
 
 ### The MCP Layer
 
-18 tools over stdio — 17 read-only, plus `strata_render_chart`, which writes only to
+19 tools over stdio — 18 read-only, plus `strata_render_chart`, which writes only to
 `~/.strata/output` or `/tmp` (sandboxed, never your LookML repo). Works with any MCP client.
-All tools run against the local IR cache — no live Looker connection required. For live usage
+All tools run against the local IR cache — no live Looker connection required. The cache lives
+at `~/.strata/cache/<repo-name>-<hash>.db` (override: `STRATA_CACHE_PATH`), never in your repo,
+and is reused only when the server starts with the same repo and fixtures. For live usage
 enrichment, see [Looker OAuth](#looker-oauth-and-token-management) below.
 
 ```
@@ -433,7 +502,7 @@ Agent calls: strata_validation_scope(["views/orders.view.lkml"])
 ```
 
 <details>
-<summary>All 18 tools</summary>
+<summary>All 19 tools</summary>
 
 | Tool | Returns |
 |---|---|
@@ -443,10 +512,11 @@ Agent calls: strata_validation_scope(["views/orders.view.lkml"])
 | `strata_schema_drift` | Column-level drift: field exists in LookML, missing in warehouse |
 | `strata_explore_deps` | Full join graph for an explore |
 | `strata_query_field` | Field definition: type, SQL, tags, usage |
-| `strata_list_orphans` | Orphaned views (only views are detected; `kind` filters the result) |
+| `strata_list_orphans` | Orphaned views (`kind` is `all` or `view`; explore/field orphans are not detected) |
 | `strata_usage_summary` | Query counts, top explores, usage gaps |
 | `strata_validation_scope` | Impact set for a set of changed .lkml files |
 | `strata_impact` | Views, explores, and fields affected by a physical table change |
+| `strata_object` | One object (explore, view, PDT, table, field): lineage, findings, coverage, content usage |
 | `strata_find_field` | Search fields by name, SQL, label, description, or tag |
 | `strata_view_sources` | All views with backing BQ table, field count, orphan flag |
 | `strata_navigate` | One-call ticket brief: views/explores/fields for an anchor, cited as file:line |
@@ -475,7 +545,7 @@ keeping per-session context lean without measuring token counts explicitly.
 
 ### Looker OAuth and Token Management
 
-All 18 tools (17 read-only, 1 sandboxed chart renderer) work fully offline against the local
+All 19 tools (18 read-only, 1 sandboxed chart renderer) work fully offline against the local
 IR cache. Live Looker enrichment is opt-in:
 
 ```bash
@@ -483,11 +553,22 @@ strata auth login --looker-url https://your-instance.looker.com
 strata auth status
 ```
 
-Token stored at `~/.strata/tokens.json` (0600 permissions, 0700 parent directory). HTTPS enforced —
-`http://` rejected except for `localhost` OAuth callback. Token permissions checked on every read;
-loose permissions surface a warning before any tool call.
+`strata auth login` runs the OAuth authorization-code flow with PKCE (S256) and a verified
+`state`, capturing the redirect on a one-shot `127.0.0.1` listener (default redirect URI
+`http://127.0.0.1:48765/oauth/callback`, which a Looker admin registers on the OAuth client app;
+`--no-browser` reads the pasted redirect URL from stdin instead). Implemented from Looker's
+[OAuth guide](https://docs.cloud.google.com/looker/docs/api-cors); **not yet validated against a
+live Looker instance.**
 
-For enterprise: ADC, OIDC for GitHub Actions, and Google Workspace IAM path in
+The access token is stored at `~/.strata/tokens.json`: file 0600, directory 0700 (POSIX; a custom
+`--token-path` must already be in a private directory). It is
+refused on read if group/world accessible, checked for expiry before each request, and sent only
+to the Looker origin that issued it. Looker URLs must be `https://` (`http://` is accepted only
+for `localhost`/`127.0.0.1`), and requests do not follow redirects. The MCP tools never read the
+token. `strata auth logout` deletes the local copy only — revocation is done by a Looker admin.
+Full model: [`docs/security-hardening.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/security-hardening.md).
+
+For enterprise: identity and access, OIDC for GitHub Actions, and Google Workspace IAM path in
 [`docs/enterprise-deployment.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/enterprise-deployment.md).
 
 ### Skills — Structured Investigation Procedures
@@ -568,6 +649,19 @@ strata chart scatter correlation.csv --open
 strata chart heatmap activity.json --open
 ```
 
+Each template expects default column names (`strata chart line --help` lists them, read from the
+template). If your data uses other names, map them with `--x`, `--y` and `--color` instead of
+renaming columns:
+
+```bash
+strata chart line sales.json --x month --y revenue --color region
+```
+
+A chart whose encoding names a column that is not in the data fails with the missing and the
+available columns, instead of rendering a blank chart. The same check applies to
+`strata_render_chart` and `strata query navigate --chart`. The check covers single-view charts; layered, composite and transform specs are
+passed to Vega unchecked.
+
 <table>
 <tr>
 <td align="center"><img src="https://raw.githubusercontent.com/G-Schumacher44/strata-oss/main/docs/assets/chart-bar.png" width="420" alt="Bar chart: Revenue by Region"/><br/><sub><b>bar</b> — categorical comparison</sub></td>
@@ -586,25 +680,63 @@ Built on [Vega-Lite](https://vega.github.io/vega-lite/) by the [UW Interactive D
 
 ## CLI
 
-15 commands. Full reference: [`docs/cli-guide.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/cli-guide.md).
+18 commands. Full reference: [`docs/cli-guide.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/cli-guide.md).
 
 | Command | What it does |
 |---|---|
+| `strata ack` | Acknowledge findings by id (stored in `~/.strata/triage/`, never in the repo) |
 | `strata auth` | Authenticate with Looker and manage local OAuth tokens |
 | `strata bootstrap` | Scaffold Strata into a repo — conductor/, .mcp.json, config |
-| `strata build` | Parse LookML and write the IR cache (`strata_ir.db`) |
+| `strata build` | Parse LookML and write the IR cache (`~/.strata/cache/`) |
 | `strata chart` | Render charts to self-contained HTML |
 | `strata check` | Offline governance gates — dead code, drift, PDT, verdict validation |
-| `strata clean` | Remove `output/`, `strata_ir.db`, `__pycache__` |
+| `strata clean` | Remove `output/`, the repo's IR cache entry, legacy in-repo `strata_ir.db`, `__pycache__` |
 | `strata conductor` | Manage slice-based agent workflow and handoffs |
-| `strata dashboard` | Build artifacts and serve the local HTML dashboard |
+| `strata diff` | Findings a branch introduces or fixes, against production usage |
+| `strata dashboard` | Alias of `strata workbench`; `--out DIR` writes the workbench as one static, read-only HTML file |
+| `strata findings` | List findings with triage status — table, `file:line:` lines for fzf/vim, or JSON |
 | `strata generate-schema` | Pull BigQuery INFORMATION_SCHEMA facts for drift checks |
-| `strata lint` | Run ruff and mypy checks |
 | `strata mcp` | Run, validate, and inspect MCP server configuration |
 | `strata outputs` | Write 8 JSON artifacts to an output directory |
 | `strata query` | Inspect the IR from the terminal |
 | `strata skill` | List bundled skills or print a skill procedure |
+| `strata unack` | Withdraw acknowledgements by id |
 | `strata validate` | Conductor spine check — handoff format, active slice, replay facts |
+| `strata workbench` | Serve the local triage workbench (findings, overview, a page per object) |
+
+### Triage from the terminal
+
+`strata findings` lists what `strata check` would report, with a triage status (`new` by default;
+`--status acknowledged|baselined|fixed|not_checked|all`, `--category`, `--baseline FILE`).
+`--format lines` prints one finding per line, `file:line: [category] label — message (id)`;
+a finding with no file prints `-:0:`. With a workbench base (`--workbench-url`, `STRATA_WORKBENCH_URL` or config) each row also gets its finding URL (` <url>` after the id in `lines`, a `url` key in `json`). Paths are relative to the repo root, so run these from it.
+Acknowledgements live in `~/.strata/triage/`, never in the repo, and never change `strata check`.
+
+```bash
+# fzf: pick findings, acknowledge them (the id is the trailing "(...)")
+strata findings --format lines | fzf -m | sed -E 's/.* \((.*)\)( <[^>]*>)?$/\1/' | strata ack - --note "known"
+
+# vim quickfix: the lines match vim's default errorformat (%f:%l:%m)
+vim -q <(strata findings --format lines)
+
+strata ack <id>...      # `-` reads ids from stdin, one per line
+strata unack <id>...
+```
+
+### Error handling
+
+Exit codes: `0` success, `1` failure (not found, invalid input, missing repo or no `.lkml`
+files, failed gate), `2` usage error (unknown option, missing argument). Errors go to stderr as
+`Error: <message>` with a `Hint: <next step>` line when there is one. Commands that print JSON
+(`strata query ...`, `strata build --json`, `strata auth status`) also print the error to stdout
+as JSON, so scripts can branch on `code`:
+
+```json
+{"error": "field not found: orders.nope", "code": "not_found", "hint": "Search field names with strata_find_field (CLI: strata query find-field)."}
+```
+
+`code` is `not_found` or `invalid_input`; `hint` may be `null`. Over MCP the same failures come
+back as tool errors (`isError: true`) with the message and hint as text.
 
 ---
 
@@ -637,8 +769,9 @@ See [`.github/workflows/strata-pr.yml`](https://github.com/G-Schumacher44/strata
 <summary>2. CI Test Pipeline (hard gate)</summary>
 
 `strata-ci.yml` runs lint (`ruff`), types (`mypy`), the test suite (`pytest`), and
-offline `strata check` / `strata outputs` across the bundled playgrounds — verifying
-dead code, schema drift, and PDT findings deterministically.
+offline `strata check` / `strata outputs` across the bundled playgrounds. `strata check` gates
+integrity; the playground scenarios (each still shows its dead code, PDT and drift findings)
+are pytest cases in `tests/test_scenarios.py`.
 
 ```yaml
 # .github/workflows/strata-ci.yml
@@ -647,10 +780,11 @@ dead code, schema drift, and PDT findings deterministically.
     strata check \
       --repo . \
       --usage-fixture usage_facts.json \
-      --schema-fixture schema_facts.json
+      --schema-fixture schema_facts.json \
+      --fail-on drift
 ```
 
-Exits 0 if all gates pass. No Looker instance, no credentials, no flaky API calls.
+Exits 0 if the gate passes, 1 if it fails. No Looker instance, no credentials, no flaky API calls.
 
 </details>
 
@@ -699,7 +833,7 @@ Looker System Activity API responses — so the full analysis runs offline with 
   [`looker-open-source/thelook`](https://github.com/looker-open-source/thelook) demo repo
   (which carries no license file), extended with Strata playground files. It is used only as a
   test fixture and is not redistributed in the PyPI package (the sdist and wheel include only
-  `src/`, `README.md`, `LICENSE`, `THIRD_PARTY_LICENSES` and `pyproject.toml`). No license to its
+  `src/`, `README.md`, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES` and `pyproject.toml`). No license to its
   upstream contents is claimed.
 - `gcs_analytics` and `enterprise_mono` are synthetic fixtures authored for Strata.
 
@@ -720,8 +854,8 @@ Full index: [**docs/README.md**](https://github.com/G-Schumacher44/strata-oss/bl
 | [`docs/cli-guide.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/cli-guide.md) | Full CLI reference — all commands, env vars, output artifacts |
 | [`docs/testing.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/testing.md) | Playgrounds, scenarios, how to run them |
 | [`docs/testing-findings.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/testing-findings.md) | Full findings — real numbers, drift breakdowns, agentic benchmarks |
-| [`docs/security-hardening.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/security-hardening.md) | Read-only enforcement, credential handling, MCP security model |
-| [`docs/enterprise-deployment.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/enterprise-deployment.md) | IAM, ADC, OIDC for GH Actions, Google Workspace path |
+| [`docs/security-hardening.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/security-hardening.md) | What Strata reads and writes, OAuth + token handling, query construction, MCP security model |
+| [`docs/enterprise-deployment.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/enterprise-deployment.md) | IAM, OIDC for GH Actions, Google Workspace path |
 | [`docs/CONTRIBUTING.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/docs/CONTRIBUTING.md) | Contribution guide |
 
 </details>
@@ -732,7 +866,7 @@ Full index: [**docs/README.md**](https://github.com/G-Schumacher44/strata-oss/bl
 
 [Apache 2.0](https://github.com/G-Schumacher44/strata-oss/blob/main/LICENSE) — © 2026 Garrett Schumacher
 
-Third-party JavaScript libraries vendored for offline report rendering are listed, with their licenses, in [`THIRD_PARTY_LICENSES`](https://github.com/G-Schumacher44/strata-oss/blob/main/THIRD_PARTY_LICENSES).
+Third-party JavaScript libraries vendored for offline report rendering are listed, with their licenses, in [`THIRD_PARTY_NOTICES`](https://github.com/G-Schumacher44/strata-oss/blob/main/THIRD_PARTY_NOTICES).
 
 Strata is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google, Looker, Anthropic, Cursor, Microsoft, or the Model Context Protocol project. Looker, LookML, BigQuery, Claude, Cursor, VS Code and other names are trademarks of their respective owners and are used here only to describe compatibility.
 

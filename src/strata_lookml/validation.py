@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from strata_lookml.ir.types import IRGraph
+from strata_lookml.identifiers import parse_changed
+from strata_lookml.ir.types import IRGraph, explore_key
 
 
 @dataclass(frozen=True)
@@ -15,12 +16,8 @@ class ChangedObject:
 
     @classmethod
     def from_value(cls, value: str | dict[str, Any]) -> ChangedObject:
-        if isinstance(value, str):
-            kind, _, name = value.partition(":")
-            if not name:
-                raise ValueError("changed object strings must use '<kind>:<name>'")
-            return cls(kind=kind, name=name)
-        return cls(kind=str(value["kind"]), name=str(value["name"]))
+        kind, name = parse_changed(value)
+        return cls(kind=kind, name=name)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -120,5 +117,5 @@ def _explores_using_view(graph: IRGraph, edges_by_target: dict[str, list], view:
             continue
         node = graph.get_node(edge.source)
         if node and node.kind == "explore":
-            explores.add(f"{node.attrs.get('model')}.{node.name}")
+            explores.add(explore_key(node.attrs.get("model", ""), node.name))
     return sorted(explores)

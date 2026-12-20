@@ -7,9 +7,13 @@ import csv
 import html as _html_module
 import json
 import os
+import sys
+import tempfile
 import webbrowser
 from pathlib import Path
 from typing import Any
+
+from strata_lookml.errors import InvalidInput, StrataError
 
 
 def _resolve_charts_dir() -> Path:
@@ -58,14 +62,52 @@ _HTML = """\
 """
 
 
+def _write_html(out_path: Path, html: str) -> None:
+    """Write `html` to `out_path`, refusing to follow a symlink at the final component.
+
+    A fixed or guessable path in a shared directory (e.g. /tmp) could be pre-created by another
+    local user as a symlink that redirects this write; O_NOFOLLOW turns that into an error.
+    """
+    # Where O_NOFOLLOW is unavailable (Windows) the lstat check is the only guard (best effort:
+    # it leaves a check-then-open window, but it is no worse than the platform allows).
+    if not hasattr(os, "O_NOFOLLOW") and out_path.is_symlink():
+        raise InvalidInput(f"Refusing to write chart through a symlink: {out_path}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(out_path, flags, 0o644)
+    except OSError as exc:
+        if out_path.is_symlink():
+            raise InvalidInput(f"Refusing to write chart through a symlink: {out_path}") from exc
+        raise
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(html)
+
+
+def _default_out_path() -> Path:
+    """A fresh, unpredictable per-invocation path (mkstemp: O_EXCL, mode 0600)."""
+    fd, name = tempfile.mkstemp(prefix="strata_chart_", suffix=".html")
+    os.close(fd)
+    return Path(name)
+
+
 def render_chart(
     spec: dict[str, Any],
     rows: list[dict],
-    out_path: Path | str,
+    out_path: Path | str | None = None,
     open_browser: bool = False,
 ) -> Path:
-    """Render a Vega-Lite spec dict + data rows to an HTML file. Returns the output path."""
+    """Render a Vega-Lite spec dict + data rows to an HTML file. Returns the output path.
+
+    With no `out_path`, a fresh temp file is created; an explicit path is never followed through
+    a symlink at its final component.
+    """
+    if not isinstance(spec, dict):
+        raise InvalidInput(
+            f"chart spec must be a mapping (a YAML/JSON object), got {type(spec).__name__}",
+            hint="See strata_chart_templates for valid specs.",
+        )
     spec = _strip_empty_channels(spec)
+    _check_encoding_columns(spec, rows)
     spec = _apply_auto_labels(spec)
     spec = _apply_show_labels(spec)
     spec["data"] = {"values": rows}
@@ -88,15 +130,94 @@ def render_chart(
     spec_json = json.dumps(spec, indent=2).replace("<", "\\u003c")
     html = _HTML.format(title=title, scripts=scripts, spec_json=spec_json)
 
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(html, encoding="utf-8")
-    print(out_path)
+    if out_path is None:
+        out_path = _default_out_path()
+    else:
+        out_path = Path(out_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+    _write_html(out_path, html)
+    # stderr, not stdout: render_chart also runs inside the stdio MCP server, where stdout is
+    # the JSON-RPC channel.
+    print(out_path, file=sys.stderr)
 
     if open_browser:
         webbrowser.open(out_path.as_uri())
 
     return out_path
+
+
+def _first_path_component(field: str) -> str:
+    """The top-level key a Vega field access path reads.
+
+    Vega paths: `a.b` and `a[0]` read key `a`; `a\\.b` is the literal key `a.b`; a leading
+    `["a.b"]` is the key `a.b`.
+    """
+    if field.startswith("["):
+        end = field.find("]")
+        return field[1 : end if end > 0 else len(field)].strip("'\"")
+    out: list[str] = []
+    i = 0
+    while i < len(field):
+        ch = field[i]
+        if ch == "\\" and i + 1 < len(field):
+            out.append(field[i + 1])
+            i += 2
+            continue
+        if ch in ".[":
+            break
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+_UNCHECKED_KEYS = ("layer", "concat", "hconcat", "vconcat", "facet", "repeat", "spec", "transform")
+
+
+def _unknown_fields(spec: dict[str, Any], columns: set[str]) -> list[str]:
+    """Encoding fields of a single-view spec that are not columns of the data.
+
+    The column check covers single-view charts only. Layered, composite
+    (concat/facet/repeat/spec) and transform specs are passed to Vega unchecked: what columns
+    each part sees (own data, inherited encodings, transform outputs) is Vega-Lite's to decide.
+    A channel that counts rows (`aggregate: count`, or field `*`) is skipped too.
+    """
+    if any(spec.get(key) for key in _UNCHECKED_KEYS):
+        return []
+    encoding = spec.get("encoding")
+    if not isinstance(encoding, dict):
+        return []
+    missing: list[str] = []
+    for enc in encoding.values():
+        # A channel is one definition or a list of them (e.g. `tooltip`).
+        for item in enc if isinstance(enc, list) else [enc]:
+            if not isinstance(item, dict) or item.get("aggregate") == "count":
+                continue
+            field = item.get("field")
+            if (
+                isinstance(field, str)
+                and field not in ("", "*")
+                and _first_path_component(field) not in columns
+            ):
+                missing.append(field)
+    return missing
+
+
+def _check_encoding_columns(spec: dict[str, Any], rows: list[dict]) -> None:
+    """Raise InvalidInput when an encoding field is not a column of the data.
+
+    Without this a mismatch renders a blank chart and exits 0. No rows means no columns to
+    compare, so an empty result still renders (as an empty chart).
+    """
+    available = sorted({key for row in rows if isinstance(row, dict) for key in row})
+    if not available:
+        return
+    missing = list(dict.fromkeys(_unknown_fields(spec, set(available))))
+    if missing:
+        raise InvalidInput(
+            f"chart encoding uses columns not in the data: {', '.join(missing)}. "
+            f"Available columns: {', '.join(available)}.",
+            hint="Map your columns with --x/--y/--color, or rename the data columns.",
+        )
 
 
 def _strip_empty_channels(spec: dict[str, Any]) -> dict[str, Any]:
@@ -112,7 +233,7 @@ def _apply_auto_labels(spec: dict[str, Any]) -> dict[str, Any]:
     """Set axis title from field name (snake_case → Title Case) when no title provided."""
     for enc in spec.get("encoding", {}).values():
         if isinstance(enc, dict) and enc.get("field") and "title" not in enc:
-            enc["title"] = enc["field"].replace("_", " ").title()
+            enc["title"] = enc["field"].replace("\\", "").replace("_", " ").title()
     return spec
 
 
@@ -169,6 +290,17 @@ def _list_templates() -> None:
 
 
 def main() -> None:
+    # strata-chart is argparse, not the click tree, so this is its one error-contract seam.
+    try:
+        _main()
+    except StrataError as exc:
+        print(f"Error: {exc.message}", file=sys.stderr)
+        if exc.hint:
+            print(f"Hint: {exc.hint}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _main() -> None:
     parser = argparse.ArgumentParser(
         prog="strata-chart",
         description="Render a Vega-Lite chart to interactive HTML",
@@ -176,7 +308,7 @@ def main() -> None:
         epilog="Examples:\n"
         "  strata-chart list\n"
         "  strata-chart bar data.json --open\n"
-        "  strata-chart line data.csv --title 'Revenue trend' --out /tmp/trend.html\n"
+        "  strata-chart line data.csv --title 'Revenue trend' --out trend.html\n"
         "  strata-chart --spec custom.yml data.json",
     )
     parser.add_argument(
@@ -189,9 +321,10 @@ def main() -> None:
     parser.add_argument("--spec", metavar="FILE", help="Path to a custom spec file (YAML or JSON)")
     parser.add_argument(
         "--out",
-        default="/tmp/strata_chart.html",
+        default=None,
         metavar="FILE",
-        help="Output HTML path (default: /tmp/strata_chart.html)",
+        help="Output HTML path (default: a fresh strata_chart_*.html in the system temp dir; "
+        "the path written is printed). Refuses to write through a symlink.",
     )
     parser.add_argument("--title", metavar="TEXT", help="Override chart title from spec")
     parser.add_argument("--open", action="store_true", help="Open in browser after rendering")
@@ -224,4 +357,4 @@ def main() -> None:
     if args.title:
         spec["title"] = args.title
 
-    render_chart(spec, rows, Path(args.out), open_browser=args.open)
+    render_chart(spec, rows, args.out, open_browser=args.open)

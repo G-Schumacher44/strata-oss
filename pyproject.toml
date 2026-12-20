@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "strata-lookml"
-version = "0.1.9"
+version = "0.2.0"
 requires-python = ">=3.11"
 description = "Agentic BI toolkit for Looker and BigQuery — MCP server, LookML governance analysis, and BI engineering skills"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"
 keywords = [
   "lookml",
@@ -40,11 +40,14 @@ dependencies = [
   # 2.x migration landed (server.py uses mcp.server.mcpserver.MCPServer). Upper bound stays
   # as policy: a major-version resolver surprise is exactly what broke fresh installs once
   # (PR #18's dead-on-arrival strata-mcp under an unbounded pin) — lift <3 only with a 3.x
-  # migration, never by widening.
-  "mcp>=2,<3",
+  # migration, never by widening. Floor 2.3: from there the SDK masks every tool exception
+  # that is not a ToolError, and strata_lookml.errors relies on ToolError reaching the client.
+  "mcp>=2.3,<3",
   "click>=8.0",
   "pyyaml>=6.0",
   "anyio>=4.0",
+  # Workbench rendering (strata_lookml.workbench). Same range dbt-core requires. Pulls MarkupSafe.
+  "jinja2>=3.1.3,<4",
 ]
 
 [project.optional-dependencies]
@@ -73,7 +76,7 @@ warn_return_any = false
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/strata_lookml"]
-include = ["src/strata_lookml/skills/**", "src/strata_lookml/viz/charts/**", "src/strata_lookml/bootstrap/templates/**", "src/strata_lookml/assets/**"]
+include = ["src/strata_lookml/skills/**", "src/strata_lookml/viz/charts/**", "src/strata_lookml/bootstrap/templates/**", "src/strata_lookml/assets/**", "src/strata_lookml/workbench/templates/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -100,4 +103,4 @@ python = "3.11"
 [tool.hatch.build.targets.sdist]
 # Lean sdist: the default include-everything shipped 317 files / 6.8MB of test
 # playgrounds, conductor docs, and CI config (caught in the PR #18 review panel).
-include = ["/src", "/README.md", "/LICENSE", "/THIRD_PARTY_LICENSES", "/pyproject.toml"]
+include = ["/src", "/README.md", "/LICENSE", "/NOTICE", "/THIRD_PARTY_NOTICES", "/pyproject.toml"]

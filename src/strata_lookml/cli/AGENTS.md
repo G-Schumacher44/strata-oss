@@ -43,13 +43,15 @@ Commands that report status use `click.secho(..., fg="green"|"red"|"yellow")`.
 | File | Command(s) |
 |---|---|
 | `main.py` | `strata` group + `clean` |
-| `check.py` | `strata check` |
+| `check.py` | `strata check` (argument parsing + output; the gate itself is `strata_lookml/gate.py`) |
+| `findings.py` | `strata findings`, `strata ack`, `strata unack` (triage rows and acknowledgements; the logic is `strata_lookml/triage.py`) |
 | `outputs.py` | `strata outputs` |
 | `query.py` | `strata query` group (field, explore, orphans, impact, scope, status, find-field, view-sources, navigate) |
 | `skill.py` | `strata skill [name]` — list skills or print one (CLI twin of `strata_list_skills`/`strata_skill`) |
 | `mcp.py` | `strata mcp` group (run, validate, config) |
 | `build_ir.py` | `strata build` |
-| `dashboard.py` | `strata dashboard` |
+| `workbench.py` | `strata workbench` and its alias `strata dashboard` (`--out`: the static export) |
+| `dashboard.py` | Loopback binding for the workbench: Host allow-list, exclusive bind, port fallback |
 | `generate_schema.py` | `strata generate-schema` |
 | `bootstrap.py` | `strata bootstrap` |
 | `validate.py` | `strata validate` |

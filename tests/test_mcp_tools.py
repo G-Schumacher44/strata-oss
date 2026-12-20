@@ -1,5 +1,8 @@
 from pathlib import Path
 
+import pytest
+
+from strata_lookml.errors import InvalidInput, NotFound
 from strata_lookml.ir.resolver import build_resolved_graph
 from strata_lookml.mcp.tools import (
     strata_chart_templates,
@@ -48,7 +51,16 @@ def test_strata_list_orphans():
     graph = build_resolved_graph(FIXTURES)
 
     assert strata_list_orphans(graph, "view")[0]["name"] == "orphan_view"
-    assert strata_list_orphans(graph, "field") == []
+    assert strata_list_orphans(graph, "all") == strata_list_orphans(graph, "view")
+
+
+@pytest.mark.parametrize("kind", ["explore", "field", "bogus"])
+def test_strata_list_orphans_rejects_unsupported_kind(kind):
+    # Only view orphans are detected; an empty [] for explore/field would read as "none exist".
+    graph = build_resolved_graph(FIXTURES)
+
+    with pytest.raises(InvalidInput, match="only orphan views are detected"):
+        strata_list_orphans(graph, kind)
 
 
 def test_strata_explore_deps():
@@ -113,9 +125,10 @@ def test_strata_skill_returns_full_content():
     assert "bq show --schema" in content
 
 
-def test_strata_skill_missing_returns_error():
-    result = strata_skill(SKILLS_DIR, "nonexistent_skill")
-    assert "not found" in result
+def test_strata_skill_missing_raises_not_found_listing_skills():
+    with pytest.raises(NotFound, match="skill not found") as err:
+        strata_skill(SKILLS_DIR, "nonexistent_skill")
+    assert "lookml_ticket_navigator" in (err.value.hint or "")
 
 
 def test_strata_conductor_status():
@@ -187,9 +200,8 @@ def test_navigate_brief_view_anchor_and_change_type():
 def test_navigate_brief_missing_anchor_errors():
     graph = build_resolved_graph(FIXTURES)
 
-    brief = build_navigate_brief(graph, "no_such_field_xyz.nope")
-
-    assert "error" in brief
+    with pytest.raises(NotFound, match="No fields matching"):
+        build_navigate_brief(graph, "no_such_field_xyz.nope")
 
 
 def test_view_sources_carries_build_time_source_line():
@@ -225,7 +237,8 @@ def test_navigate_single_token_field_anchor_resolves():
 def test_navigate_unknown_single_token_errors():
     graph = build_resolved_graph(FIXTURES)
 
-    assert "error" in build_navigate_brief(graph, "zzz_not_a_thing_anywhere")
+    with pytest.raises(NotFound, match="No view, explore, or field"):
+        build_navigate_brief(graph, "zzz_not_a_thing_anywhere")
 
 
 def test_strata_chart_templates():
@@ -369,8 +382,7 @@ def test_load_ir_open_cannot_create_the_cache_even_if_exists_check_races(tmp_pat
     monkeypatch.setattr(Path, "exists", lambda self: True)
     with pytest.raises((FileNotFoundError, sqlite3.OperationalError)):
         load_ir(missing)
-    with pytest.raises((FileNotFoundError, sqlite3.OperationalError)):
-        cache_age_seconds(missing)
+    assert cache_age_seconds(missing) is None  # an unopenable cache is a miss, not a crash
     assert not os.path.exists(missing)
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from strata_lookml.ir.types import IRGraph
+from strata_lookml.ir.types import IRGraph, explore_key
 from strata_lookml.l1.types import (
     ContentReference,
     DeadCodeEvidence,
@@ -32,6 +32,9 @@ def enrich_graph(
         "period": period,
         "explore_usage": {item.key: item.to_dict() for item in usage},
         "content_references": [item.to_dict() for item in (content_references or [])],
+        # None means content facts were never supplied; [] means they were and held no rows.
+        # The list above cannot tell the two apart, so the distinction is recorded here.
+        "content_checked": content_references is not None,
         "pdt_builds": {item.view: item.to_dict() for item in builds},
     }
     dead_code_records = _dead_code(graph, usage, content_references)
@@ -77,7 +80,7 @@ def _dead_code(
 
     dead_explore_keys: set[str] = set()
     for node in graph.nodes_by_kind("explore"):
-        key = f"{node.attrs.get('model')}.{node.name}"
+        key = explore_key(node.attrs.get("model", ""), node.name)
         item = usage_by_key.get(key)
         zero_queries = item is None or item.query_count == 0
         not_in_content = content_keys is not None and key not in content_keys
@@ -222,7 +225,7 @@ def direct_view_consumers(graph: IRGraph) -> dict[str, list[str]]:
         node = graph.get_node(edge.source)
         if node and node.kind == "explore":
             direct.setdefault(edge.target.removeprefix("view:"), []).append(
-                f"{node.attrs.get('model')}.{node.name}"
+                explore_key(node.attrs.get("model", ""), node.name)
             )
     return {name: sorted(set(keys)) for name, keys in direct.items()}
 
@@ -256,6 +259,22 @@ def _explores_using_view(graph: IRGraph, view: str) -> list[str]:
     return view_consumer_map(graph).get(view, [])
 
 
+def analysis_coverage(graph: IRGraph) -> dict[str, bool]:
+    """Which L1 checks actually ran on this graph, read from the marker each enrichment step
+    writes: enrich_graph() writes `dead_code` (the usage checks: dead code + PDT ledger), and
+    enrich_schema_drift() writes `schema_drift` (its own run-once guard keys on that field).
+    An empty finding list means "checked, nothing found" only when its check ran; without
+    this, a consumer reads a skipped check's default [] as a clean result. `content` is true
+    only when content-reference facts were supplied (even as an empty list); usage facts alone
+    do not say which dashboards/Looks view an explore."""
+    l1 = graph.metadata.get("l1", {})
+    return {
+        "usage": "dead_code" in l1,
+        "schema": "schema_drift" in l1,
+        "content": bool(l1.get("content_checked", False)),
+    }
+
+
 def evidence_facts(graph: IRGraph) -> dict[str, dict]:
     """Aggregated facts the dashboard's evidence-sentence panel displays: content-reference
     counts per explore (content_references is a flat list — counting per explore is a real
@@ -267,7 +286,7 @@ def evidence_facts(graph: IRGraph) -> dict[str, dict]:
 
     content_reference_counts: dict[str, int] = {}
     for ref in l1.get("content_references", []):
-        key = f"{ref['model']}.{ref['explore']}"
+        key = explore_key(ref["model"], ref["explore"])
         content_reference_counts[key] = content_reference_counts.get(key, 0) + 1
 
     schema_table_facts = {
@@ -293,7 +312,7 @@ def evidence_facts(graph: IRGraph) -> dict[str, dict]:
     for node in graph.nodes.values():
         if node.kind != "explore":
             continue
-        key = f"{node.attrs.get('model', '')}.{node.name}"
+        key = explore_key(node.attrs.get("model", ""), node.name)
         explore_usage_evidence.setdefault(
             key,
             {

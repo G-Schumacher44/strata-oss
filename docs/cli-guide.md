@@ -6,29 +6,7 @@ Install with `pip install strata-lookml` (or run any command as `uvx --from stra
 
 ## Command Summary
 
-| Command | What it does |
-|---|---|
-| `strata bootstrap` | Scaffold Strata governance into a repo — creates conductor/, .mcp.json, config |
-| `strata build` | Parse LookML and write the IR cache (strata_ir.db) |
-| `strata check` | Run offline governance gates — dead code, drift, PDT ledger, verdict validation |
-| `strata lint` | Run ruff and mypy checks on src/ and tests/ |
-| `strata clean` | Remove output/, strata_ir.db, \_\_pycache\_\_ |
-| `strata outputs` | Build IR and write 8 JSON artifacts to an output directory |
-| `strata dashboard` | Build artifacts and serve the local HTML observability dashboard |
-| `strata validate` | Validate Conductor spine — handoff format, active slice, commit hash, replay facts |
-| `strata mcp run` | Start the MCP server (normally launched by your AI client via .mcp.json) |
-| `strata mcp validate` | Check repo path, IR cache, skills, and Looker token before opening your AI client |
-| `strata mcp config` | Show resolved paths and env vars the MCP server will use |
-| `strata auth login` | Start Looker OAuth flow and save token to ~/.strata/tokens.json |
-| `strata auth status` | Show current token status and expiry |
-| `strata chart` | Render a Vega-Lite chart (bar/line/scatter/heatmap) to self-contained HTML |
-| `strata query` | Inspect the IR from the terminal — same tools the MCP server exposes to AI clients |
-| `strata query find-field <q>` | Search all fields by name, SQL, label, description, or tag |
-| `strata query view-sources` | List every view with its backing BQ table and field count |
-| `strata query navigate <anchor>` | Classify any anchor and produce a navigator brief (view/field/BQ table/explore) |
-| `strata skill [name]` | List bundled skills, or print one skill's full procedure (CLI twin of the MCP skill tools) |
-| `strata conductor` | Slice-based workflow management for agent sessions |
-| `strata generate-schema` | Pull schema facts from BigQuery INFORMATION_SCHEMA (requires ADC) |
+The complete command and option list is generated from the CLI itself: see [reference.md](reference.md#cli).
 
 ---
 
@@ -41,22 +19,25 @@ strata bootstrap --repo /path/to/your/lookml
 strata mcp validate
 ```
 
-### Development and Linting
-For contributors working from a clone (`pip install -e ".[dev]"`); `strata lint` checks Strata's own `src/` and `tests/`, not your LookML repo.
-```bash
-strata lint --fix      # Fix ruff issues automatically
-strata lint --format   # Reformat code
-strata lint --ruff     # Run only ruff
-strata lint --mypy     # Run only mypy
-```
-
-### Run offline governance check
+### Run offline governance check (the CI gate)
 ```bash
 strata check \
   --repo /path/to/your/lookml \
   --usage-fixture /path/to/usage_facts.json \
   --schema-fixture /path/to/schema_facts.json
 ```
+
+Fails (exit 1) on integrity only by default: missing repo or no `.lkml`, unresolved `extends`,
+a verdict that breaks the evidence contract. Findings are counted; `--fail-on` makes them fail:
+
+```bash
+strata check --repo . --schema-fixture schema_facts.json --fail-on drift
+strata check --repo . --usage-fixture usage_facts.json --fail-on dead-code,zombie-pdt --json
+```
+
+`--fail-on` takes `dead-code`, `unused-pdt`, `zombie-pdt`, `drift`, `all` or `none`. A
+category without its fixture is a usage error (exit 2). `--json` prints
+`{passed, failures: [{category, id, message}], counts}`.
 
 ### Build IR cache (so MCP server loads instantly)
 ```bash
@@ -135,7 +116,8 @@ strata mcp run
 ### Clean up generated artifacts
 ```bash
 strata clean
-strata clean --repo /path/to/your/lookml   # strata_ir.db + __pycache__ swept inside the repo;
+strata clean --repo /path/to/your/lookml   # the repo's ~/.strata/cache entry, plus legacy
+                                           # strata_ir.db + __pycache__ swept inside the repo;
                                            # output/ is only ever removed from the cwd
 ```
 
@@ -160,7 +142,7 @@ Strata resolves config in this order for most commands:
 | `STRATA_REPO_PATH` | MCP server, CLI | Path to the LookML repo |
 | `STRATA_USAGE_FIXTURE` | MCP server | Usage facts JSON for L1 enrichment |
 | `STRATA_SCHEMA_FIXTURE` | MCP server | Schema facts JSON for drift detection |
-| `STRATA_CACHE_PATH` | MCP server | Override default strata_ir.db path |
+| `STRATA_CACHE_PATH` | MCP server, `strata build`, `strata mcp` | Override the IR cache path (default `~/.strata/cache/<repo-name>-<hash>.db`) |
 | `STRATA_SKILLS_PATH` | MCP server | Override bundled skills directory |
 | `STRATA_CHARTS_PATH` | MCP server | Override bundled chart templates |
 | `STRATA_CONDUCTOR_PATH` | MCP server | Override conductor directory path |

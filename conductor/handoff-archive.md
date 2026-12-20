@@ -2,6 +2,1193 @@
 
 Older handoff blocks moved out of the thin active log (`handoff-log.md` keeps the current block only — conductor/AGENTS.md).
 
+## Date: 2026-11-08 — feat/wb-s10-export (single-file export from the same renderer; old dashboard retired; workbench S10)
+
+Commit: 4add959
+  (Squash-merge of #94.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S10 of `workbench-spec-2026-11-08.md` (D1, D7, D8, §5 S10, §6b Q4, the S4b "export must not observe" note).
+Context Budget: high
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D1–D8, §5, §6b), workbench/{app,server,index,render,detail,graph,jump,pr_text,overview}.py + templates, pages/findings.py, triage.py, links.py, mcp/tools.py `strata_object`, assets/js/{workbench,graph,detail}.js, outputs/dashboard.py (openHashTarget, row anchors), cli/{workbench,dashboard}.py, scripts/check_dashboard_js_syntax.py, the old dashboard tests, docs/security-hardening.md, README, runbook.
+Exact Next Steps: twin gate, operator merges. Then: (1) `--export-scope` (proposal below) if very large repos matter for the demo/CI artifact; (2) the O(N)-per-page scans in `strata_object` and friends (below) also slow the live server per request at scale; (3) the README's old-dashboard screenshots were removed with its section; new workbench screenshots are in `dev_project_tmp/wb-s10/` if the README should show the workbench.
+
+### What changed
+
+- `workbench/export.py` (new): `export(workbench) -> str`. Builds a read-only `App` (`read_only=True`: no `TriageStore`, `triage_rows(..., store=None)` reads and writes nothing, the triage POST answers 405, rows computed once) and asks it for every route in `App.export_routes()`; keeps the inside of each `<main>` verbatim as `<template data-route data-title>`. The shell is `templates/export.html` extending `_layout.html` (same nav and coverage strip, same dialogs) with the stylesheet and the seven scripts inlined, a `<meta http-equiv=CSP>` (`default-src 'none'`, `script-src` = one sha256 per inline script, `style-src 'unsafe-inline'`, `img-src data:`, `base-uri 'none'`, `form-action 'none'`; no `connect-src`, so nothing can be fetched) and one `<script type="application/json" id="strata-export-data">`: the ⌘K index (`/api/index.json`'s payload), `export_graph_data` (slim nodes sorted by id with `caption`, `path`, `graph` precomputed), `graph_kinds`, `cap`, per-finding PR-comment lines (`pr_text.finding_lines`), `aliases` (`/`, `/findings`, every field page -> [its view page, field name]) and the old dashboard's section anchors.
+- `App.export_routes()` (app.py, next to the route table): every status tab x category chip and each further page, overview, the graph picker plus ONE focused graph page (the frame), `/search`, every object page except fields, every finding page. `App.coverage()`, `graph_data`, `jump_items` are public for the export; `_findings_context` is shared by `/findings` and the route list.
+- `render.py`: `embed_json` moved here from outputs/dashboard.py; `markupsafe.Markup` is now constructed only in `_raw`, reached through `safe_svg` and the export's checked doors `inline_script` (refuses `</script`, `<!--`), `inline_style` (`</style`), `json_script` (no `<` at all), `page_fragment` (`</template`). The render guard test's allowed site is now `render._raw`.
+- `_base.html` gains `{% block after %}` after `</main>`; `_layout.html` moves the help and ⌘K dialogs there, so `<main>` (what a template holds) is the page's own content. The graph legend's key styles moved to `_graph_keys.html` (included by graph.html and the export shell). graph.html marks its controls `data-control` (one/two/up/down/siblings/page) and the focus label `data-graph-focus`.
+- `assets/js/router.js` (new, export only): pure core between `// <routes>` markers (`makeRoutes(data, routes)` -> `resolve`, `legacy`; `graphHref`; `prComment`), DOM shell outside. Exact template lookup; aliases (fields open their view page with the field highlighted); `/graph?focus=X&...` -> the frame re-pointed at X (focus label, detail link, control hrefs and aria-current, title; list and cap note removed; graph.js draws); `?q=` on `/search` or `/findings` -> the page without it and the text handed to ⌘K (`data-query`); old fragments: decoded first, raw second, then section names, finding/object ids (findings win: `pdt:<v>`), `roadmap:<id>` (+`:N`), `<id>:N`. Rewrites `/...` hrefs to `#/...` once a page is in `<main>`, routes GET forms, dispatches `strata:page`.
+- `workbench.js`: `initPage` re-binds the per-page parts on `strata:page` (findings list, triage buttons, a pending `data-query`); `go(href)` routes through the export when present; no token -> read-only (ack/unack/note hidden, `a`/`u` toast, triage buttons hidden); `c` uses `StrataExport.prComment`; ⌘K reads the embedded index. The palette's inner `go` is now `pick`.
+- `graph.js`: `init` re-runs on `strata:page` (destroys the old Cytoscape and observer); `neighbourhood` between markers is `workbench/graph.py`'s walk over `export_graph_data` (rank-ordered rings); export mode draws from it and adds the cap note for re-pointed states; node taps route through the export.
+- `pr_text.py`: `comment_header` + `finding_lines` (one record's bullet); `pr_comment` joins them (output unchanged).
+- `detail.py` / `detail.html`: view pages list their fields (source order; name, kind, type; `<li data-field>`), on the live server too.
+- `mcp/tools.strata_object(..., findings_by_node=None)`: the workbench passes its index; without it a call rebuilt every finding record (integrity walks every explore), which made each detail page O(explores). At 5 copies of enterprise_mono rendering every page went from 31 s to 1.3 s (profiled).
+- CLI: `--out DIR` writes `DIR/dashboard.html` from the same `index_graph` path as the server (IR cache, `--baseline`, `--workbench-url`, `--looker-url` all apply), opens it (`file://`) unless `--no-browser`, binds nothing; `--port` with `--out` is a usage error. No JSON artifacts any more (`strata outputs` writes them; CI uses `strata outputs`, not `--out`).
+- Deleted: `outputs/dashboard.py` (`_HTML_TEMPLATE`, `_build_l1_facts`, `KNOWN_EVIDENCE_NAMESPACES`, the old JS/CSS), `cli/dashboard.make_handler` / `export_and_serve` (the static-directory server), `assets/js/chart.umd.min.js` and its license sections; `bind_server` now requires `handler_factory`.
+- `scripts/check_dashboard_js_syntax.py` now writes the export and `node --check`s its 7 inline scripts plus the 4 hand-written assets (router.js included).
+- `tests/scale_fixture.py`: `generate(root, copies)` writes renamed copies of enterprise_mono (models, explores, views, tables prefixed `s<i>_`; includes relocated) with matching usage and schema facts, in tmp only.
+
+### Measured size and speed (M4 Mac mini, `export()` only, after the IR is built)
+
+| scale | views / fields / findings | bytes | render |
+|---|---|---|---|
+| enterprise_mono | 20 / 196 / 27 | 1,577,299 | 0.06 s |
+| large (20 copies) | 400 / 3,920 / 540 | 14,774,679 | 2.76 s |
+| very large (50 copies) | 1,000 / 9,800 / 1,350 | 35,734,611 | 16.07 s |
+
+Caps asserted in `test_export_size_and_render_time_at_scale`: large <= 22.2 MB / 12.5 s, very large <= 53.6 MB / 72 s. Bytes: 1.5x measured. Time: 1.5x the CI runner (ubuntu-latest, Python 3.11), which measured very large at 48.3 s (3.0x the mini; the first cap, 3x the mini, failed there by 0.3 s), large estimated at 8.3 s by the same factor. Very large at 50 copies: findings templates 7.3 MB (status x category x page combos, rows repeat ~4x), object/finding pages 19.6 MB, embedded data 7.2 MB (index 2.9, graph 2.5, aliases 1.1, comments 0.7). In Chrome the 20-copy file shows its first page 209 ms after navigation and ⌘K searches 5,880 items.
+
+**Very large is past ~25 MB and ~10 s, so: proposal, not built — `--export-scope`.** `--export-scope findings` (the triage tabs, finding pages and the objects those findings sit on, plus their one-hop neighbours) would cut object pages to the ones a reviewer opens from a finding; `--export-scope model=<glob>` would export one model family. Either keeps the graph data whole or prunes it to the exported objects. A cheaper, scope-free saving: render the Findings list once per status tab and filter category client-side (about 5 MB at 50 copies), at the cost of byte identity for chip URLs.
+
+Render time is dominated by per-page whole-graph scans that predate this slice (they also slow the live server per request at scale): `mcp/tools._field_count_for_view` (scans every node id; 5.1 of 10.6 profiled seconds at 20 copies, called through `strata_explore_deps` and `build_explore_slice`), `l1/enrich.direct_view_consumers` / `view_consumer_map`, `identifiers.explores_by_key` / `_explore_pairs`, `strata_impact`. Indexing them once per graph would make the export (and the live pages) linear. Not filed as an issue (the brief forbids creating issues): for the head to file.
+
+### Decisions
+
+- **Findings: separate templates, not client-side filtering.** Every status tab x category chip x page is pre-rendered by the server code, so each chip and tab link in the file opens the server's own page (byte-identical, no second filter implementation in JS). Cost: rows repeat about 4x (measured above). The free-text `q` filter is the one Findings query not pre-rendered (unbounded); in the export it opens ⌘K with the text.
+- **Graph: one focused page, re-pointed.** One template per graph node (and per hop state) would be 3.2 KB x nodes x up to 8 states; the brief asks for client-side neighbourhoods anyway. So the file holds the picker and one focused page (byte-identical); any other focus/state is that page with the focus label, links and aria-current set from the embedded node (its default route comes from Python, so `links.graph_path` quoting is never repeated in JS) and the server's ring list removed (graph.js draws).
+- `c` offline: per-finding lines + `comment_header` composed in JS; a node test pins it to `pr_comment` for single ids, several, duplicates and an unknown id, with and without a workbench base.
+- The export's `Workbench` keeps `base_url` (from `--workbench-url` / config), so its PR comments link `<base>#/finding/<id>`.
+
+### Deviations from the brief
+
+- `strata_object` (core, mcp/tools.py) gains an optional `findings_by_node` argument: without it the export took 325 s at 20 copies. Callers that omit it are unchanged.
+- View pages on the live server now list their fields too (the export has no field pages; D7 says fields show on view pages).
+- `--out` no longer writes the JSON artifacts or serves DIR (`strata outputs` relies on nothing from `--out`; CI calls `strata outputs`). Noted as a 0.2.0 compatibility change in the CHANGELOG.
+- The export's only focused-graph template is the first graph node's page; other foci are client-drawn (above), so "every server route byte-identical" holds for every template in the file, and graph foci other than the frame are the frame re-pointed.
+- `--port` with `--out` is now a usage error (the export binds nothing).
+
+### Tests deleted (old dashboard), one line each
+
+- test_l1_synthesis_outputs: `test_l1_facts_inlines_usage_pdt_build_and_schema_table_facts` (pinned `_build_l1_facts`, the old page's data-block reshaper; the L1 facts stay pinned by `test_evidence_facts_aggregates_*` and the backfill test, ported to `evidence_facts`); `test_unique_anchor_suffixes_collisions_deterministically`, `test_copy_link_fragment_round_trips_percent_escapes`, `test_schema_drift_and_roadmap_rows_get_stable_ids_and_copy_links`, `test_roadmap_and_ledger_dom_ids_are_all_unique` (the old page's row-id/copy-link scheme; old links now resolve through the router: `test_router_resolves_every_link_and_old_fragments`, `test_old_fragments_resolve_every_hostile_id_encoded_and_raw`); `test_fact_lookups_are_prototype_safe`, `test_data_derived_fields_are_escaped_in_innerhtml_templates` and the four `test_guardrail_*` tests with their checker helpers (the old page's innerHTML template literals; the new scripts ban every HTML sink: `test_export_scripts_have_no_html_parsing_sinks`, the existing workbench/graph sink scans); `test_evidence_namespaces_all_have_sentence_handling`, `test_schema_table_sentence_renders_known_column_names`, `test_physical_table_evidence_namespace_resolves_present_and_missing`, `test_evidence_sentence_panel_assigned_via_text_content`, `test_evidence_chips_and_deep_links_present_in_generated_html` (the old evidence-sentence panel; evidence chips are links on detail pages, tested in test_workbench_detail); `test_headline_never_claims_clean_when_checks_did_not_run` (old hero; the Overview's "not run" mutation test covers it); `test_filter_change_drops_a_pinned_selection` (old full-graph filter state); `test_embedded_json_cannot_break_out_of_script_block` and `test_legend_tokens_are_emitted_from_the_node_palette` (ported: `test_the_export_doors_*`, `test_nothing_breaks_out_of_a_template_or_a_script`, `test_the_palette_tokens_and_legend_keys_reach_the_export`).
+- test_looker_provider: `test_pdt_cost_sentence_states_real_window_not_fabricated_monthly` (the old JS sentence; the workbench labels cost by the real window: Findings `Cost / Nd`, Overview).
+- test_dashboard_host: the static-directory server's Host/root tests (that server is deleted; the workbench's Host tests are in test_workbench_server); the `allowed_hosts` tests stay.
+- Ported, not deleted: test_dashboard_port (fallback/explicit-port now against the workbench server, probing `/findings`), the old `--out` CLI tests (`test_out_writes_the_export_and_serves_nothing`, `test_port_is_refused_with_out`), the graph-data tests (now import `workbench.graph`), the zombie/drift/backfill/active-explore tests (old-HTML assertions dropped, L1 assertions kept).
+
+### Gates
+
+pytest 747 passed, 1 skipped (base origin/main 3574249: 747 passed, 1 skipped; 34 old-dashboard test cases deleted (20 in test_l1_synthesis_outputs, 1 in test_looker_provider, 13 in test_dashboard_host), 34 added: 27 in tests/test_workbench_export.py, 5 render-door cases, 1 net in the CLI tests, 1 `allowed_hosts` case); ruff check + format --check clean on src/ tests/ scripts/; mypy clean (117 files); `check_dashboard_js_syntax.py`: 7 export script blocks + 4 static scripts; `gen_reference.py --check` clean after regenerating (the `--out` help); `strata validate` 10 passed, 0 failed (1 warning: the previous handoff's squash-merged hash, fixed by this block).
+Fail-before: against a detached worktree of origin/main the new test file errors at collection (`No module named 'strata_lookml.workbench.export'`).
+Negative controls (each a mutation in a scratch copy of `src/`, run via PYTHONPATH; the tree untouched; every one fails): export with `read_only=False` (no-writes test), App always opening the store (2), graph.js siblings over out-edges (2), graph.js rings ordered by string instead of rank (2), `graphHref` dropping siblings (2), `prComment` keeping duplicate ids (2), legacy decode without the raw retry (1), legacy without `roadmap:` (1), `inline_script` letting `<!--` through (1), `page_fragment` unchecked (1), `export_routes` without finding pages (1), CSP with `'unsafe-inline'` scripts (1), no field aliases (2). In-suite: the no-writes test's own control (`triage_rows` with the store does change ~/.strata).
+Hostile fixture: the export of the hostile-name repo has every template byte-identical to the live page, no element outside a `<template>` beyond the shell (exactly 1 JSON + 7 inline scripts, no img/iframe/link), a `<`-free JSON payload, and its graph/legacy/neighbourhood parity tests pass.
+Visual: headless Chrome (isolated profile, `--use-mock-keychain --password-store=basic --no-first-run`) over CDP on the `file://` export; screenshots in `dev_project_tmp/wb-s10/`: export-findings, export-overview(-light), export-detail, export-finding, export-graph, export-graph-2hops, export-graph-explore-refocused, export-graph-picker, export-legacy-id, export-field-alias, export-palette, export-large-palette. Verified: old `#dead%3Aexplore%3A...`, `#drift`, `#roadmap:...` land on the right page; `#/nope` shows the findings with a notice; ⌘K "lgcy ord" -> Enter opens `#/view/legacy_order_detail`; `a` toasts read-only; a link click routes inside the file; refocused graph shows the right focus, detail link and aria-current. No CSP violations; the only console output is Cytoscape's pre-existing wheel-sensitivity warning.
+
+## Date: 2026-11-08 — feat/wb-s8-graph-cmdk (graph drill-in, ⌘K jump-to-anything, shared theme palette; workbench S8)
+
+Commit: 662d13d
+  (Latest implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S8 of `workbench-spec-2026-11-08.md` (D1, D2 graph/Cmd-K rows, D8, §4 Graph wireframe + keyboard map, §6b M4 + G15), folding in follow-ups G17 and G18.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D1, D2, D3, D8, §4, §5 S8, §6b M4/G15/G17/G18), `workbench-validation-2026-11-08.md` (G15), the approved mockup (`pageGraph`, palette, `fuzzy`, shot-graph.png, shot-palette.png), workbench/{app,index,detail,render,overview}.py + templates, assets/js/{workbench,detail}.js, workbench.css, outputs/dashboard.py, identifiers.py, links.py, l1/enrich.py dead-code register, tests/test_workbench_{server,findings}.py, test_triage.py import guard.
+Exact Next Steps: twin gate, operator merges. S9 (parallel) also edits `workbench.js` and `app.py`: the palette is its own section (`// --- jump palette`) with its own keydown listener, and the routes are new entries in `_pages`, so a merge should only touch adjacent lines. S10 must export `/graph` (the export cannot fetch `/api/graph`: embed the neighbourhood per focus or render the list only) and `/search`, and delete the old renderer's import of `workbench/graph.py`.
+
+### What changed
+
+- `workbench/graph.py` (new): `build_graph_data`, `NODE_PALETTE`, `EDGE_PALETTE`, `palette_css` moved verbatim from `outputs/dashboard.py`, which now imports them (re-exported for the old renderer and its tests until S10). `node_var` / `edge_var` are the one rule for the `--n-*` / `--e-*` property names (palette CSS, legend and swatch classes). `neighbourhood(data, focus, up, down, siblings, cap)`: upstream = out-edges (what the focus reads, the detail pages' "Upstream · reads from"), downstream = in-edges; rings kept in order focus → upstream 1 → downstream 1 → upstream 2 → downstream 2 → siblings (other children of the focus's direct parents), id-sorted within a ring, cut at `cap` with the uncapped `total`; edges are the induced subgraph. Nodes gain `ring`, `caption` (one-line status computed here, never in JS), `focus`, `path`. `NODE_LEGEND` / `EDGE_LEGEND` word every palette entry.
+- G15: the register is read as `dead_explore_keys` (kind explore, `model.explore`) and `dead_view_names` (kind view); behaviour unchanged. `test_dead_flags_match_the_register_by_kind` asserts the invariant (explore keys dotted, view names not, only those two kinds) and that graph-data dead flags equal the register on enterprise_mono and gcs_analytics.
+- `app.py`: graph data, graph-id set and the jump index are built once in `App.__init__` (D8). `/graph` (no focus: a picker of explores; focus: toolbar with 1/2 hops, per-direction upstream 2 / downstream 2, siblings, Open detail page, the cap note, the no-JS ring list, the legend), `/api/graph` (JSON: focus, up, down, siblings, total, shown, cap, nodes, edges), `/search?q=`, `/api/index.json` (`{"kinds": {...}, "items": [{id, kind, label, path}]}`). `hops`/`up`/`down` must be 1|2 and `siblings` 0|1, else 400; an unknown focus is 404 with a hint. Detail and finding pages get `graph_href` ("Open in graph") when the graph draws the node (not fields). `placeholder.html` and `_placeholder` are deleted (no placeholder pages remain). `STATIC_ASSETS` gains `graph.js`.
+- `links.graph_path(node_id, up, down, siblings)`: `hops=N` when both directions match, else `up=`/`down=`.
+- `workbench/jump.py` (new): `jump_index` (every object page, sorted by kind then label, then every current finding), `fuzzy` (substring first, else in-order letters with consecutive/word-start bonuses — the mockup's scorer), `search` (top 50 + total), `segments` (highlight runs for `/search`).
+- `assets/js/graph.js` (new): fetches `data-src`, draws with Cytoscape + dagre (LR), colours from the JSON and theme tokens read from CSS (re-read on `data-theme` change via MutationObserver), node tap → its page, hover dims non-neighbours, hides the server list once drawn (fetch failure keeps it), Esc → `history.back()` unless a dialog or field has focus.
+- `assets/js/workbench.js`: new `// --- jump palette` section: `fuzzyMatch` between `// <fuzzy>` markers (a test runs it under node against `jump.fuzzy`), lazy one-time fetch of `/api/index.json`, arrows / Ctrl-N / Ctrl-P / Enter, click, backdrop click closes, Esc closes natively; on `/graph` an object refocuses the graph keeping the hop state. textContent / createElement only. The rest of the file is untouched.
+- `_layout.html`: "Jump to… ⌘K" button (hidden until JS), the `<dialog id="palette">`, a ⌘K line in the help map.
+- G18: `_detail_frame.html` and `overview.html` lose their inline `<style>` palettes (hex + `prefers-color-scheme`); their rules moved to `workbench.css` sections reading the shared tokens (`--c-dead`, `--c-zombie`, `--c-drift`, `--c-ok`, `--surface*`, `--text*`, ...). The detail frame's `.btn`/`.pill` are scoped under `.detail` so they do not restyle the Findings list; the overview no longer restyles the nav/coverage strip.
+- G17: `identifiers.resolve_field(view, field=None, graph=None)` splits a one-argument `view.field` after the longest known view name when given the graph, else at the first dot (unchanged). `strata_query_field` and `strata_object` pass the graph. The `..` view's field now has a page (the S4 round-trip test's known-gap branch is gone).
+- README (Graph + ⌘K paragraph), `docs/security-hardening.md` (JSON endpoints, no inline script data).
+
+### Deviations from the brief
+
+- `/api/index.json` holds every catalog node **that has a page** (explore, view, PDT, table, field) — model/include/connection nodes have no page and are left out — and adds a top-level `kinds` map (display names) beside `items`, so the palette never hard-codes kind labels.
+- Per-direction expand is `up=` / `down=` query params next to `hops=` (spec D3 names only `hops`); `hops` keeps its meaning (both directions).
+- Siblings = the other children of the focus's direct parents (co-children). Co-parents (e.g. another view on the same table) are not added.
+- The ⌘K empty state lists the first 12 findings rather than the mockup's hand-picked set.
+- The fuzzy scorer exists twice (Python for `/search`, JS for the palette, which must match offline-fast as you type); a node-driven parity test pins them to the same matches, hits and scores.
+
+### Gates
+
+pytest 694 passed, 1 skipped (base origin/main ff1b714: 672 passed, 1 skipped; +20 in `tests/test_workbench_graph.py`, +1 G17 test in `tests/test_identifiers.py`, +1 `/graph` case in `test_fixed_pages_render`); ruff check + format --check clean on src/ tests/ scripts/; mypy clean; `check_dashboard_js_syntax.py`: 5 generated blocks + 3 static scripts; `gen_reference.py` produced no change; `strata validate` 10 passed, 0 failed.
+Fail-before: against a detached worktree of origin/main the new graph tests and the updated server tests error at collection (no `links.graph_path` / `workbench.graph`); the G17 test fails (`resolve_field() got an unexpected keyword argument 'graph'`); main's `overview.html` and `_detail_frame.html` carry 2 hex-palette lines each.
+Negative controls (each a mutation in a scratch copy of `src/`, run via PYTHONPATH; the tree itself untouched): G17 prefix branch disabled (2 fail: the G17 test and the round-trip test), downstream walking out-edges (3), cap ignored (2), an inline hex palette back in `overview.html` (1), `--c-dead` dropped from the light theme (1), index without findings (1), the JS scorer's 8 → 7 (1, the parity test), the old bare-name explore lookup (2, G15 on both fixtures). In-suite guard controls: `test_the_hex_scan_catches_a_planted_palette`; the existing sink scan now also runs over `graph.js`.
+Hostile fixture: `/graph`, `/api/graph` (every graph node as focus at 2/2 hops + siblings, plus hostile focus/hops strings), `/search` (a `<` query that matches every hostile name) and `/api/index.json` pass `_assert_inert` (HTML tag/attr allow-list; JSON has no `<` and parses). `_SANCTIONED_SCRIPTS` lists the four graph scripts; `_SHELL_TAGS` gains `mark`, `_SHELL_ATTRS` gains `autocomplete` and `spellcheck`.
+Visual: headless Chrome (isolated profile, `--use-mock-keychain --password-store=basic --no-first-run`) driven over CDP, screenshots in `dev_project_tmp/wb-s8/`: graph.png (orders, 2 hops), graph-view-siblings.png, graph-light.png (canvas restyled by the toggle), palette.png ("lgcy ord" → legacy_order_detail first, as in the mockup), overview-dark/light.png, detail-light/dark.png, search.png. Verified: canvas drawn and list hidden; ⌘K opens, Esc closes; Ctrl-K on `/graph` + Enter → `/graph?focus=view%3Alegacy_order_detail&hops=2`. Only console error: the pre-existing `/favicon.ico` 404.
+
+### Review round 1 (Codex P2 on #93, after the merge of origin/main 670b090 (S9 #92) at 2e90496)
+
+- Codex P2 (`graph.html`: the unfocused `/graph` picker had no `data-graph`, so ⌘K there opened an object's detail page instead of focusing the graph): fixed in 671f174. The picker section now carries `data-graph data-up="1" data-down="1"` (default hops, siblings off). The palette's target rule is now a top-level `paletteTarget(graph, item)` between `// <target>` markers, with missing hop attributes defaulting to 1. Explores, views, PDTs and tables go to `/graph?focus=<id>&hops=1`; findings and fields still open their page.
+- Tests: `test_graph_without_a_focus_offers_explores` checks the marker and its defaults. `test_palette_pick_on_a_graph_page_refocuses_the_graph` runs `paletteTarget` under node: on the unfocused page an explore goes to the graph and a finding or field to its page; on a focused page up=2/down=1/siblings carry over; off the graph an explore opens its page. Negative control: removing the marker and only refocusing on focused pages fails both.
+- Gates: pytest 747 passed, 1 skipped; ruff, ruff format, mypy clean; JS syntax: 5 generated blocks + 3 static scripts; the sink scan is clean; reference regenerated with no change.
+
+## Date: 2026-11-08 — feat/wb-s9-triage-post (acknowledge from the web; workbench S9)
+
+Commit: 0d6ef05
+  (Latest implementation commit: the /api/pr-comment review test; earlier 8de7e13 (the triage POST). The PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S9 of `workbench-spec-2026-11-08.md` (D4, D6, §5 S9). Codex-gated: the workbench's only write.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D4, D6, §5, §6b), workbench/{app,server,detail}.py + templates, triage.py, cli/findings.py (`strata ack`), cli/dashboard.py (`allowed_hosts`, `bind_server`), assets/js/{workbench,detail}.js, docs/security-hardening.md, tests/test_workbench_{server,findings,detail}.py.
+Exact Next Steps: Codex + twin gate, operator merges. S10 (static export) must render no triage controls: the export has no server, so the `data-triage` buttons and the Findings action bar's ack buttons must be absent there, not just disabled. S8 (parallel lane) also edits `workbench.js` and `app.py`; S9's code is one block in each (`// --- triage writes` and `# --- the one write`).
+
+### What changed
+
+- `workbench/app.py`: `respond` takes optional `headers` and `read` (the body reader). After the Host check, `/api/triage` goes to `_triage_post` for every method: anything but POST (OPTIONS, GET, HEAD included) is a JSON 405 with `Allow: POST` and no CORS headers. `_write_request` runs the checks, all before the body is read: `Origin == "http://" + Host` (missing, `null`, another host or port, `https`, or a different allow-listed name are 403), `Sec-Fetch-Site` is `same-origin` when sent (403), `Content-Type` exactly `application/json` (415), `X-Strata-Token` via `hmac.compare_digest` (403), `Content-Length` present (411; any `Transfer-Encoding` is 411 too), numeric (400), at most `MAX_TRIAGE_BODY` = 64 KB (413). A duplicated checked header is 400; a body shorter than its length (or a read that times out) is 400. `_triage_payload` then allows exactly `{action: "ack"|"unack", ids: non-empty list of non-empty strings, note?: string with ack only}` (400). Only then is `TriageStore.acknowledge`/`unacknowledge` called: its `InvalidInput` (id outside the allowlist, note over 2000 chars) is 400, any other `StrataError` (concurrency retries exhausted) 409, both as `{error, code, hint}`. Success returns `{rows: [{id, status, label, acked_at, note}], untracked: [...]}` read through `_triage_rows` (the one status source); `label` is `pages.findings.STATUS_LABELS`. Every response on the path is `_embed_json` (no raw `<`), never HTML.
+- `workbench/server.py`: `do_POST` dispatches like the others, passing `self.headers.items()` (duplicates preserved) and `_read_body`, which sets a `BODY_TIMEOUT_S` = 5 s socket timeout before `rfile.read(length)` (the server is single-threaded). Non-GET/HEAD connections still close after the response.
+- `workbench.js`: one `// --- triage writes` block: `postTriage` (fetch with `Content-Type: application/json` and the `<meta name="strata-token">` value), `triageFailed` (toast with error + hint), `setStatusText` (textContent; keeps the pill dot). Findings `a`/`u` and the action-bar buttons call `triage(action)` over the selected rows, else the cursor row, and repaint each row's status cell from the response row of its lead id. A note input in the action bar goes with `a` (Enter in it acknowledges). Detail and finding page cards: every `[data-triage]` button is enabled by the script, toggles ack/unack, and repaints the card's pill and its "acknowledged <at> · note" line.
+- Templates: `findings.html` (note input, live buttons, `data-status` on the status cell), `_lineage.html` (card button `data-triage`/`data-triage-id`, disabled in the HTML with a `strata ack` hint so no-JS pages stay read-only; `data-status` pill; `data-acked` line always present, `hidden` when not acked), `_layout.html` help text. `workbench.css`: the note input.
+- Docs: `docs/security-hardening.md` (the write endpoint and each check, the write table row, the 405 rule), README workbench paragraph, CHANGELOG Added.
+
+### Deviations from the brief
+
+- The adapter lives in `app.py` (`App._triage_post` + module helpers), not `server.py`: `app.py` is where the route table, the Host check and the store already are, and it is testable without a socket. `server.py` only reads the body, bounded and with a timeout.
+- Origin must equal `http://` + the request's own Host, which is stricter than "any allowed host": a page on `127.0.0.1:p` posting with `Host: localhost:p` is refused. The page's `fetch` uses a relative URL, so a real page never hits this.
+- Status codes per failure are the precise ones (403 Origin/fetch-site/token, 415 type, 411/400/413 length, 400 shape), not only 403/400. All are 4xx with the store untouched.
+- The detail-page ack controls are driven from `workbench.js` (loaded on every page before `detail.js`), not `detail.js`, so there is one POST client. `detail.js` is unchanged.
+- The optional note input is on the Findings action bar only. The detail card buttons send no note (re-acknowledging keeps a stored note, per `TriageStore`).
+
+### Gates
+
+pytest 723 passed, 1 skipped (base origin/main ff1b714: 672 passed, 1 skipped; +51: `tests/test_workbench_triage_post.py` is new, `test_workbench_detail.py` updated for the live controls); ruff check + ruff format --check clean on src/ tests/ scripts/; mypy clean (115 files); `check_dashboard_js_syntax.py`: 5 generated blocks + 2 static scripts pass `node --check`; the existing sink scan over `workbench.js` is clean; `gen_reference.py` produced no change.
+Fail-before: the new test file run against a throwaway detached worktree of origin/main: 50 failed, 1 passed (the case-coverage check). The worktree was removed.
+Negative controls (each check mutated out of `app.py`, restored from a copy, `cmp` clean): Origin check removed → 8 fail; missing Origin allowed → 2; Sec-Fetch-Site → 3; Content-Type → 5; token → 3; 64 KB cap → 1; Content-Length required → 1; duplicate-header rule → 1; extra-key rule → 1. Every refusal case asserts no `TriageStore` method ran (class spy over acknowledge/unacknowledge/observe/snapshot/_mutate) and the store file is byte-identical.
+Concurrency: `strata ack` in a subprocess while the live server took 29 POSTs; every id from both sides is acked afterwards. Stalled body: a request 3 bytes short gets 400 after the timeout and the next POST succeeds.
+Visual (headless Chrome, isolated profile `dev_project_tmp/wb-s9/chrome-profile`, server on 18931 with HOME in `dev_project_tmp/wb-s9/home`, both stopped afterwards): `a` on the cursor row flipped the pill new → ack (`findings-after-a.png`), the Acknowledged tab lists it after a reload (`findings-acknowledged-tab.png`), `u` flipped it back, a note typed with Enter was stored, a stale token showed the toast "missing or wrong page token — Reload the page ..." (`findings-error-toast.png`), the detail card button toggled ack/unack with pill and acknowledged line repainted (`detail-after-ack.png`), and with JS disabled the card button is disabled (`detail-nojs.png`). No console errors.
+
+### Addendum: review of `GET /api/pr-comment` (S5's read-only route)
+
+- No gap found, so no behaviour change. Host is checked before routing (403, plain text, no page). Every method other than GET and HEAD gets 405 with `Allow: GET, HEAD`. Successes are `text/plain` with `nosniff`. The server never sends an `Access-Control-*` header on any response, so a cross-origin page can send the GET but cannot read the answer.
+- Ids are dictionary lookups into `findings_by_id`. Unknown ids are skipped; if none match, the 404 says "no current finding among the requested ids" without the ids. The comment text is built from finding records, never from the request.
+- New test in 0d6ef05: `test_pr_comment_route_is_read_only_host_checked_and_never_cors_readable`. It sends GET/HEAD/POST/OPTIONS/PUT with a cross-origin `Origin` and checks that no CORS header comes back, POST/OPTIONS/PUT get 405, the content type and nosniff are right, a hostile unknown id gets 404 that does not echo it, and a foreign Host gets the bare 403. Negative controls: adding `Access-Control-Allow-Origin: *` to `_response` fails it, and echoing the ids in the 404 message fails it.
+- Gates: pytest 724 passed, 1 skipped. ruff, ruff format, mypy and JS syntax are clean.
+
+## Date: 2026-11-08 — feat/wb-s5-findings (Findings triage page + keyboard map; workbench S5)
+
+Commit: 1a3557e
+  (Latest implementation commit: review round 4; earlier 5f12f51 (review round 3), 81b946f (merge of origin/main a0b5e1a (S6 #90) + the G19 single PR-comment builder; earlier 48bdcb0 (review round 2), earlier 363b5be (review round 1 + post-merge fix), 11f4739 (merge of origin/main 1cf80cb, S7 #89), 0c52ad7. The PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S5 of `workbench-spec-2026-11-08.md` (D1, D4, §4 Findings wireframe + keyboard map, §6b M2/M3/M6).
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D1, D4, §4, §5 S5, §6b), the operator-approved mockup (`mockups/workbench-mockup.html` + shot-findings*.png, shot-help.png), workbench/{app,index,render,server}.py + templates, triage.py, gate.py `finding_records`, links.py, outputs/dashboard.py palette, cli/findings.py, scripts/check_dashboard_js_syntax.py, tests/test_workbench_{server,render}.py.
+Exact Next Steps: twin gate, operator merges. S6/S7 extend `_layout.html` (header bar, coverage strip, help dialog) and `assets/css/workbench.css`; S9 wires the disabled `a`/`u` buttons (`data-action="ack"|"unack"`, row ids in `data-ids`) to `POST /api/triage` with the `<meta name="strata-token">`; S8 adds Cmd-K (no button yet) and owns `/api/index.json`; S10 must render findings without `store.observe()` (the live page calls `triage_rows`, which observes).
+
+### What changed
+
+- `workbench/pages/findings.py` (new): `parse_query` (unknown status/category/page -> `InvalidInput`, a 400 page; page past the end clamps to the last), `group_rows` (M2: `dead:view:<pdt>` + `pdt:<pdt>` in the same status -> one item, PDT finding first; different statuses stay two rows), `findings_context` (tabs + counts honour the category/text filter, chips + counts honour the status/text filter, 200 items/page, `findings_href` keeps filters across links). Fixed / not-checked rows have no finding link (no current record). Per-item `data-comment` = PR-comment Markdown (location, rebuild cost over the usage window, `Workbench:` link only with a base URL — M7).
+- `workbench/app.py`: `_findings` calls `triage_rows(graph, baseline, store)` per request (an ack from `strata ack` shows on reload; the store is opened once per App); cost comes from `finding_records` `cost_usd`. Coverage strip is now `(ran, text)` items: usage window, schema, content, baseline, `commit on branch (dirty)` from S13 provenance. Palette CSS vars come from `outputs.dashboard._palette_css()` (one source). `STATIC_ASSETS` gains `workbench.js` + `workbench.css` (`text/css`).
+- Templates: `findings.html` (new); `_layout.html` gets the header bar (brand + repo, nav with `aria-current`, theme/help buttons hidden until JS), coverage dots, the CSS link, inline palette `<style>`, the one `<script src="/static/workbench.js" defer>`, and the `<dialog id="help">` keyboard map. `_base.html` unchanged.
+- `assets/js/workbench.js` (new): progressive enhancement only, createElement/textContent, no HTML parsing. j/k, Enter/o, x, /, f (cycles non-empty chips by following their links), 1-6 (tab links), ?, g f/g o/g g, Esc (clear selection / blur filter; the dialog closes natively), c (PR comment of selected-or-cursor rows via `navigator.clipboard`), y (file:line), a/u -> toast pointing to `strata ack`. Theme toggle persisted in localStorage (try/catch; per-viewer convenience).
+- `assets/css/workbench.css` (new): the mockup's dark tokens + light theme, Linear-style list, action bar, help dialog; status colours read the emitted `--n-*` vars.
+- `scripts/check_dashboard_js_syntax.py`: also `node --check`s `workbench.js`. README dashboard section.
+
+### Deviations from the brief
+
+- Six status keys (`1`-`6`: New, Acknowledged, Baselined, Fixed, Not checked, All) as the brief lists, not the spec's `1-5` (the spec's map predates the not-checked tab).
+- `Esc` "back" on non-findings pages is not wired: those pages are S6-S8's; on Findings Esc clears the selection.
+- `c` copies directly (toast) rather than opening the mockup's preview modal.
+- Tab/chip counts count list rows (a grouped PDT is one), matching what each tab lists.
+- The page module lives at `workbench/pages/findings.py` per the spec (§5 S5), a new `pages` package.
+- Shared layout changes landed in `_layout.html` rather than `_base.html`: `_base.html` also frames the escaping smoke template, whose guard test counts raw `<`/`>`/quotes, so the script/style tags belong in the page layout.
+
+### Gates
+
+After merging origin/main 1cf80cb (S7): pytest 636 passed, 1 skipped; ruff, format, mypy, JS syntax clean; reference regenerated (no change). Before the merge: pytest 624 passed, 1 skipped (base origin/main b7f7f7f: 597 passed, 1 skipped; +27 in `tests/test_workbench_findings.py`; `test_workbench_server.py` inertness check extended, `test_workbench_render.py` packaging checks cover every static asset); ruff check + format --check clean on src/ tests/ scripts/; mypy clean; `check_dashboard_js_syntax.py` passes (5 generated blocks + workbench.js); `gen_reference.py` produced no change. Fail-before: the new test file against a detached worktree of origin/main errors at collection (no `strata_lookml.workbench.pages`). Negative controls (mutation in this tree, restored from a copy): grouping disabled (3 fail), baseline not passed to `triage_rows` (2), status filter ignored (2), PR-comment link without a base (1), not-checked row linked (1). Guard controls in-suite: the sink scan catches 8 planted sinks in the real file; `_assert_inert` rejects another script src, an inline script, and the sanctioned src without `defer`.
+Visual: headless Chrome (isolated profile) screenshots in `dev_project_tmp/wb-s5/` (findings-dark, findings-light, help, findings-grouped, findings-nojs) match the mockup; driven keys verified: j j x selects row 3, ? opens/Esc closes help, c and y write the expected clipboard text, a toasts the S9 hint, 2 -> `?status=acknowledged`, f -> next non-empty category, / focuses the filter, o opens `/finding/pdt%3A...`, g o -> `/overview`.
+
+### Merge of origin/main 1cf80cb (S7 #89) and review round 1 (PR #91 @ 7418f28)
+
+- Conflicts hand-resolved: `app.py` imports both `overview_context` and the findings page; `_assert_inert` tag/attr allowlists are the union (S7's table/SVG tags and SVG attributes added to S5's sets; S5's exact-script check kept); CHANGELOG keeps both Added entries; S7's handoff block moved to the top of `handoff-archive.md`.
+- Integration bug found on the post-merge screenshot (`merged-overview.png`): the layout header's `.bar` rule hit S7's inline `svg.bar` and rendered every bar as a flex block. The header class is `.topbar` now; no other S5 selector matches an S7 class.
+- Codex: completed, no findings. Artemis SHIP, one note: `CATEGORY_LABELS` must stay in step with the gate's categories. Fixed with `test_every_finding_category_has_a_label` (negative control: dropping `drift` from the dict fails it). Apollo ACCEPT_WITH_NOTES: its notes say the gate counts and screenshots can't be checked from a static diff, which is true. Evidence is in this block and the PR report.
+- Not changed: S7's `overview.html` keeps its own inline palette (`prefers-color-scheme`) and so does not follow the workbench theme toggle. Aligning it with `workbench.css` tokens is a follow-up for S7/S10.
+
+### Review round 2 (PR #91 @ e2638a7)
+
+- Codex P2 (`_layout.html`: the help `<dialog>` had no clickable close, so mouse and touch users could not dismiss it): fixed in 48bdcb0. Added a `<form method="dialog">` Close button (`aria-label="Close help"`), which closes natively with no JS. `workbench.js` also closes on a click outside the dialog box; a click on the dialog's own padding still targets the dialog, so the bounding box decides. New test `test_help_dialog_has_a_close_button_that_works_without_javascript`. Headless Chrome: the Close button closes it; a click on the padding keeps it open; a backdrop click closes it; on a page loaded with JS off, Close still closes it. pytest 637 passed, 1 skipped; ruff, format, mypy and JS syntax are clean; the sink scan is still clean.
+
+### Merge of origin/main a0b5e1a (S6 #90) and G19: one PR-comment builder
+
+- Conflicts hand-resolved: `app.py` imports and `STATIC_ASSETS` carry both slices' entries (workbench.js, workbench.css, detail.js). The `_assert_inert` tag and attribute sets are the union (adds S6's aside/textarea/pre and `readonly`). Scripts stay strict: a page may load only `/static/workbench.js` and `/static/detail.js`, each at most once, and no other `<script` may appear. S6's handoff block moved to the top of `handoff-archive.md`.
+- G19: there is one PR-comment builder, `workbench/pr_text.pr_comment`. Findings' `c` fetches `GET /api/pr-comment?id=...` (read-only, text/plain, nosniff, behind the Host check). It returns `pr_comment` over the current records of the selected ids. Fixed and not-checked ids have no record and are skipped; if none remain the response is 404 and the page shows a toast. The copy uses a `ClipboardItem` holding the fetch promise, so the keypress's user activation survives the fetch, with a fallback of `writeText` once the text arrives.
+- Deleted: `pages/findings._comment_lines`, the row `data-comment` attribute and the section's `data-comment-head`. The page's own `CATEGORY_LABELS` and `_usd` are gone too; the chips and cost column use `pr_text.CATEGORY_LABELS` / `pr_text.usd`, so drift chips now read "schema drift".
+- Findings now reads rows through S6's `App._triage_rows` (one per-request read); my duplicate `_store` cached_property is removed (S6 opens the store in `__init__`).
+- `check_dashboard_js_syntax.py` now checks every hand-written `assets/js/*.js` (workbench.js and detail.js), skipping the vendored `*.min.js`.
+- Tests: `test_the_list_copies_the_one_pr_comment_builder` checks the endpoint text equals `pr_comment(...)` byte for byte for the grouped PDT row. The no-base vs base link test now goes through the endpoint. `test_pr_comment_skips_ids_without_a_current_record` checks fixed-only and empty requests get 404 and a mixed request skips the fixed id. The label test checks `pr_text.CATEGORY_LABELS` covers every category.
+- Headless Chrome: `c` on the grouped PDT row copied exactly the pr_comment text ("**Strata** found 2 LookML findings: ..."). `c` on a fixed row shows the no-record toast. Detail pages load workbench.js then detail.js with no console errors, and `?` opens help there (screenshots merged2-findings.png, merged2-detail.png).
+- Gates: pytest 666 passed, 1 skipped; ruff, ruff format, mypy clean; JS syntax 5 generated blocks + 2 static scripts; reference regenerated (no change).
+
+### Review round 3 (twins @ dad6880)
+
+- Artemis should_fix (only `_findings` passed `nav=`, so Overview/Graph/Search never marked their nav link current): fixed in 5f12f51. `_placeholder` takes `nav`, and `_overview`, `_graph` and `_search` pass theirs; detail and error pages intentionally mark none. New parametrized test `test_each_top_level_page_marks_its_own_nav_link_current`; negative control: dropping `nav="overview"` fails its case.
+- Apollo note on "+27": that count was right when written. 624 − 597 = 27 at 0c52ad7. Round 1 added the label test and round 2 the dialog test, hence 29 items at dad6880. Count now: pytest 670 passed, 1 skipped (after the S6 merge and this round).
+
+### Review round 4 (Codex P2 on #91)
+
+- Codex P2 (`workbench.js`: ids were space-joined in `data-ids` and split on spaces, so an id with a space, e.g. `schema:missing_table:p.d.Order Details` from a quoted table name, became bogus ids and was 404'd or dropped from the PR comment): fixed in 1a3557e. `data-ids` and `data-locations` are now JSON arrays built with `json.dumps` in `pages/findings.py`; Jinja autoescapes them into the attribute, with `"` written as `&#34;`. Jinja's `|tojson` is not used because it leaves `"` raw, which would break a double-quoted attribute. `workbench.js` reads them with `jsonList` (JSON.parse, strings only) and never splits text.
+- Tests: `test_an_id_with_a_space_reaches_the_comment_endpoint_intact` uses a real fixture (view on `` `p.d.Order Details` `` with schema facts lacking it). It checks the row carries the exact id, the endpoint returns 200 and quotes it, and the space-split halves would 404. The grouped PDT row still sends both ids (`test_the_list_copies_the_one_pr_comment_builder`). `test_workbench_js_never_splits_ids_on_whitespace` pins the parse.
+- Negative controls: putting the JS `split(" ")` back fails the split test; emitting a non-JSON `data-ids` fails 10 tests. Headless Chrome on the spaced fixture: `c` copied "**Strata** found 1 LookML finding: ... `schema:missing_table:p.d.Order Details`".
+- Gates: pytest 672 passed, 1 skipped; ruff, ruff format, mypy, JS syntax (2 static scripts) clean; reference regenerated (no change).
+
+## Date: 2026-11-08 — feat/wb-s6-detail (detail pages; workbench S6)
+
+Commit: ba11d3c
+  (Latest implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S6 of `workbench-spec-2026-11-08.md` (D2 page-to-reads table, §4 Detail wireframe, §6b M5/M7).
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D2, §4, §5 S6, §6b), the approved mockup (detail frame CSS, `detailFrame`, `prText`), workbench/{app,index,render}.py + templates, links.py, gate.py, mcp/tools.py `strata_object`, synthesis/{slices,verdicts}.py, outputs/artifacts.py, tests/test_workbench_server.py.
+Exact Next Steps: twin gate, operator merges. S5 (findings) and S7 (overview) share `_layout.html` / `_base.html`: the detail frame carries its own scoped CSS (`.detail`) and only the `head` block is extended, so a layout restyle should not collide. S9 turns the disabled Acknowledge buttons on (`_lineage.html` `finding_cards`).
+
+### What changed
+
+- `workbench/detail.py`: `Detail(workbench, roadmap)` builds plain-data view models (no markup): `object_page(obj)` and `finding_page(id, records)`. Verdict: explore = `deterministic_verdict(build_explore_slice(...))`; everything else = the first matching `cleanup_roadmap` item (a table also matches roadmap items whose evidence names its `schema_table:`), else "NO ACTION". Lineage groups come from `strata_object` upstream/downstream, each member a link only when its node exists and has a page (explore keys resolve through `explores_by_key`; an ambiguous key links to its candidates page). Marks: `dead` / `zombie` from the findings on the node (a view also reads its `pdt:` node; zombie wins). Content: `content is None` or `content_checked` false -> "not loaded" note, never a 0.
+- PDT pages: a `missing_build_facts` ledger entry (placeholder zeros) renders "Build facts: not loaded for this PDT", never $0 or 0 builds (Codex P2).
+- Roadmap actions attach to a page by node identity: an item's first evidence id is its subject node, so a table and an explore sharing a dotted name no longer share an action (Codex P2); a table still also takes drift items whose evidence names it.
+- Explore usage: "Last queried" reads "never" only for a measured zero count, "not recorded" for a count with no timestamp (Codex P2); scanned detail.py for other None-to-value turns (type "unknown" is honest; nothing else found).
+- `workbench/pr_text.py`: `pr_comment(records, obj, workbench_base=None, verdict=None) -> str`, pure, shaped like the mockup's `prText`; no base -> no `Workbench:` line (M7); no records -> a comment about the object with its verdict. Also owns `CATEGORY_LABELS`, `ACTION_LABELS`, `CATEGORY_ACTIONS`, `usd`.
+- `outputs/artifacts.py`: `_cleanup_roadmap` -> public `cleanup_roadmap`, unchanged behaviour.
+- Templates: `_detail_frame.html` (scoped CSS from the mockup tokens, light/dark by `prefers-color-scheme`, crumbs, header, verdict, side cards, readonly PR-comment textarea), `_lineage.html` macros, `detail.html`, `finding.html`. No inline script or style attributes.
+- `assets/js/detail.js` (allow-listed as `/static/detail.js`): copy buttons via `data-copy` / `data-copy-from`, textContent only.
+- Status pills are `triage_rows`' (the one source), read fresh per request so a CLI `strata ack` shows without a restart; acknowledged shows `acked_at` and the note. `App` opens a `TriageStore` on the graph. Only the Acknowledge button waits for S9.
+- `app.py`: `_object` / `_finding` render the new pages; ambiguous/unknown behaviour unchanged (300/404/400).
+
+### Deviations from the brief
+
+- No "Open in graph" link (the graph page is still a placeholder; S8).
+- Rebuild cost in the PR comment has no "over N days" suffix (the finding record carries no window).
+- The hostile-fixture test now allows exactly one external script tag (`/static/detail.js`) and the frame's tags/attributes; any other script still fails it.
+
+### Gates
+
+pytest 619 passed, 1 skipped (22 new in `tests/test_workbench_detail.py`); ruff check + format --check clean; mypy clean; `check_dashboard_js_syntax.py` passes; `node --check` on detail.js; `gen_reference.py --check` clean. Fail-before: the new test file against a detached worktree of origin/main (b7f7f7f, PYTHONPATH pinned to it; the import of `cleanup_roadmap` and `pr_comment` stubbed so it collects) -> 21 failed, 1 passed (the roadmap one).
+
+## Date: 2026-11-08 — feat/wb-s7-overview (Overview as a written report; workbench S7)
+
+Commit: 49ce93c
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S7 of `workbench-spec-2026-11-08.md` (D1 inline SVG, D2 Overview reads, §4 Overview wireframe).
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D1, D2, §4, §5 S7), the approved mockup + shot-overview.png, workbench/{app,render,index}.py + templates, mcp/tools.py (usage/pdt/drift), outputs/artifacts.py, l1/enrich.py, links.py.
+Exact Next Steps: twin gate, operator merges. S10 deletes the old dashboard (and its Chart.js); S11/S6 consume the same `links.py` paths.
+
+### What changed
+
+- `workbench/overview.py`: `overview_context(wb)` lifts numbers and rows from `strata_ir_status`, `strata_usage_summary`, `strata_pdt_costs`, `strata_schema_drift`, `cleanup_roadmap` and the findings index; it formats and links (`links.object_path`), nothing else. Each section's `ran` flag is `analysis_coverage`.
+- `templates/overview.html`: the fixed sentence templates. A section whose check did not run says "Not run — load <X> facts" in place of any number (headline findings read "findings not run" when neither check ran and none exist; never "0"). Content facts missing: the dead sentence says "no queries" only and names the missing facts. PDT build facts missing: "Not run — load PDT build facts".
+- Window label comes from `period.days`: "30 days" only when the facts say 30; another length prints as is; no period prints "length not recorded". Never "/mo" (the label half of spec N8).
+- `workbench/charts.py`: `bar(value, total, width, height)` emits SVG with numeric attributes and fixed literals only (no text, no label; bools, NaN, inf, strings raise). The page passes it through `render.safe_svg`, still the only `Markup` site. Colour is CSS on the section.
+- `outputs/artifacts.py`: `_cleanup_roadmap` is now public `cleanup_roadmap` (spec D2); one caller updated.
+- `app._overview` renders `overview.html`; the placeholder facts are gone. No Chart.js in the workbench; the old dashboard is untouched (S10).
+- `tests/test_workbench_server.py`: the hostile-fixture tag/attribute allowlist grew by the report's structural tags (table, strong, svg, rect, span, ...) and numeric SVG attributes; `img`/`script`/`on*` remain forbidden.
+
+### Deviations from the brief
+
+- The top-explores share lives in the read layer: `strata_usage_summary` gained `top_explores: [{explore_key, queries, share}]` (top 6, share = queries / total_queries; None when usage was not checked), so MCP/CLI get it too; the overview only renders it (the sentence names the busiest explore's share).
+- Drift sentence counts field-to-column references, so it reads "N missing-column references" (Codex P2: it had read as distinct columns); no counting added to overview.py.
+- Next-actions links go to each object's page via `evidence_ids[0]`; finding-page links wait for S5/S6.
+
+### Gates
+
+pytest 607 passed, 1 skipped; ruff check + format --check clean; mypy clean; `gen_reference.py --check` and `check_dashboard_js_syntax.py` clean. Fail-before: `tests/test_workbench_overview.py` against origin/main (detached worktree) errors at collection (no `workbench.overview`). Negative control: forcing the usage section's `ran` to True fails `test_not_run_without_facts_never_zero` and `test_mutation_flipping_coverage_changes_the_sentence`; reverted, 8 pass. Screenshots: /Volumes/t9/dev/dev_project_tmp/wb-s7/{full,notrun}.png.
+
+## Date: 2026-11-08 — feat/wb-s4-server (local server, route table, security headers; workbench S4)
+
+Commit: 2efc749
+  (Latest implementation commit: Codex round 1 fix; earlier d0e98d2 (merge of origin/main 46b3214, S4c #87), 047f0da (merge of S11 #86 + the switch to `config.load_workbench_url`), 7b21e95, ceb7abd. The PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S4 of `workbench-spec-2026-11-08.md` (D1, D3, D6, D8, §4 URL map, §6a Q1).
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D1-D8, §4, §5 S4, §6a/§6b), cli/dashboard.py, loopback.py, workbench/render.py + templates, links.py, triage.py, gate.py, identifiers.py, pipeline.py, ir/store.py, config.py, errors.py, mcp/tools.py `strata_object`, the dashboard Host/port tests.
+Exact Next Steps: twin gate, operator merges. Then S5 (findings landing: `triage_rows` over `Workbench`, replaces `_findings`), S6 (detail pages: replace `_object` / `_finding` placeholders), S7 (overview), S8 (graph + `/api/index.json` Cmd-K shape), S11 landed first (#86); the workbench resolves its base through the same `config.load_workbench_url`. S9 adds `POST /api/triage` to `App.respond` (method gate + the token already exposed in the `<meta>`).
+
+### What changed
+
+- `workbench/app.py`: `App(workbench, hosts, token, staleness).respond(method, target, host) -> Response(status, headers, body)`. Order: Host allow-list (refused -> plain-text 403, never a page, so never the token) -> method (GET/HEAD; else 405 + `Allow`) -> route. Routes: `/` 302 `/findings`; `/findings`, `/overview`, `/graph`, `/search`, `/api/index.json`; `/<kind>/<one percent-decoded segment>` for explore/view/pdt/table/field (via `strata_object`), finding (1..n records from the index), static (fixed `STATIC_ASSETS` map: cytoscape, dagre, cytoscape-dagre). `NotFound` -> 404 error page, `InvalidInput` -> 400, ambiguous explore/table -> 300 candidates page with links built by `links.object_path`. `SECURITY_HEADERS` (CSP exactly per D6, nosniff, no-referrer, plus `Cache-Control: no-store`) are added by the one `_response` builder every response goes through. JSON goes through `_embed_json` (`<` escaped).
+- `workbench/server.py`: `make_handler(app)` -> a `BaseHTTPRequestHandler` (no SimpleHTTPRequestHandler, no chdir, no directory serving). Unknown methods reach `send_error(501)` before any `do_*`; that is routed through the app so they get the Host check and a 405. Malformed requests get a bare error with the security headers. Unexpected exceptions -> traceback on stderr + bare 500. `new_token()` = `secrets.token_urlsafe(32)`, once per process.
+- `workbench/index.py`: `load_graph` = `describe_inputs` (read first) + `load_or_build(repo, usage, schema, load_cache_path(repo), CACHE_MAX_AGE_SECONDS)`; `index_graph` builds the frozen `Workbench` (records, findings_by_id 1..n, findings_by_node, coverage, source provenance, baseline, base_url, inputs). `Staleness` re-fingerprints at most every 10 s, sticky; the layout shows a restart banner.
+- Templates: `_base.html` gains a `head` block; `_layout.html` (token `<meta>`, nav, coverage strip, stale banner), `placeholder.html`, `candidates.html`, `error.html`.
+- CLI: `cli/workbench.py` defines `strata workbench` (dashboard's options + `--baseline` read-only + `--workbench-url`, resolved by S11's `config.load_workbench_url`: flag -> `STRATA_WORKBENCH_URL` -> config `workbench_url`; an invalid base exits 1 with its hint) and `strata dashboard` as an alias `click.Command` sharing its params/callback. `--out` runs `cli.dashboard.export_and_serve` (the old command body, unchanged apart from taking `explicit` as a parameter). `bind_server` gained `handler_factory` (default: the legacy static handler), so port fallback and the per-port Host allow-list are shared.
+- One source per rule: `gate.findings_by_node(records)` (subject node + table drift via `schema_table:` evidence) is now the only node->findings rule; `strata_object._node_finding_ids` routes through it. `identifiers.explore_matches` / `table_matches` are the candidate lists `resolve_explore` / `resolve_table` already used inside. `pipeline.CACHE_MAX_AGE_SECONDS` (300) moved from `mcp/server.py` (re-imported there).
+- Docs: reference regenerated; README CLI table + dashboard section; runbook; enterprise-deployment; security-hardening (writes table, Listening bullet, new "Workbench Server" section). CHANGELOG Security/Added/Changed.
+
+### Deviations from the brief
+
+- `--out` with `--baseline` / `--workbench-url` is a usage error (exit 2): those flags only mean something to the live server.
+- `strata dashboard` without `--out` no longer writes `./output/<repo>` (it is the workbench now). The legacy `make_handler` + `export_and_serve` stay in `cli/dashboard.py` for `--out` until S10; the existing Host tests exercise that legacy handler and pass unchanged.
+- `--workbench-url` warning: rather than "warn when fallen back", it warns whenever the URL names an explicit port other than the one bound (covers fallback precisely; silent for export-form or portless bases).
+- Ambiguous names answer 300 Multiple Choices (body = candidates page), not 200.
+- `/api/index.json` is a minimal `{objects: [{kind, name, path}], findings: [{id, path}]}`; S8 owns its final shape.
+- Known gap, predates this slice (not filed — the brief forbids creating issues): `identifiers.resolve_field` splits `view.field` at the first dot, so a field of a view whose quoted name makes a side empty (e.g. view `..`) has no page (clean 400), and a dotted view name resolves the field node but reports the wrong `view` upstream. The round-trip test pins the 400.
+
+### Gates
+
+pytest 597 passed, 1 skipped after merging origin/main 46b3214 and review round 1 (this slice adds 73, all in `tests/test_workbench_server.py`; before the merge 568 vs base 4895c78's 498); ruff check + format --check clean on src/ tests/ scripts/; mypy `src/strata_lookml --ignore-missing-imports` clean; `check_dashboard_js_syntax.py` passes (5 blocks); `gen_reference.py --check` clean. Fail-before: the new test file against origin/main (detached worktree, PYTHONPATH pinned to it) errors at collection (no `strata_lookml.workbench.app`). Negative controls, each a mutation in a throwaway detached worktree of 7b21e95, run over `test_workbench_server.py` + `test_strata_object.py`: Host check removed (8 fail), security headers dropped (23), POST/PUT/... allowed (10), static served from the package directory by name (3), segment not unquoted (3), token in the 403 body (6), candidates page removed (3), error hint dropped (9), every start rebuilds instead of `load_or_build` (1), staleness checked every request (1), staleness not sticky (1), `|safe` in `placeholder.html` (1, the hostile-fixture test), 501 not routed through the app (8), table drift dropped from `findings_by_node` (1).
+
+### Review round 1 (PR #88 @ 149732d)
+
+- Codex P2 (canonical explore URLs went through the shorthand resolver: `resolve_explore` splits `model.explore` at the first dot, so model `retail.v2` 404'd, and a bare explore literally named `retail.orders` in another model captured `/explore/retail.orders`): fixed. `identifiers.explores_by_key(graph, key)` matches the published `explore_key(model, explore)` whole; the explore route uses it first and calls `strata_object(..., model=)` (new optional argument, passed to `resolve_explore`); only a key no explore has falls back to the shorthand (hand-typed `/explore/orders`). Two pairs spelling one key give a candidates page. New `test_canonical_explore_keys_resolve_exactly` (dotted model, the literal-name trap, shorthand still a 300) fails on 149732d (detached worktree) and passes here; the hostile round-trip test now also asserts each object page shows that node's own id.
+- Known limit, not changed: two pairs that spell the same key (model `a.b` + explore `c`, model `a` + explore `b.c`) share one URL, so their candidate links are identical; the URL scheme (D3) has no way to tell them apart.
+
+## Date: 2026-11-08 — feat/wb-s4c-cli-triage (strata findings / ack / unack, workbench S4c)
+
+Commit: 545c3a8
+  (Latest implementation commit, review round 2; first 1c384bc; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S4c of `workbench-spec-2026-11-08.md` (§6b Q6, "cheap TUI first").
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, cli/AGENTS.md, cli/{check,main,_contract}.py, triage.py, gate.py, pipeline.py, mcp/server.py, config.py.
+Exact Next Steps: twin gate, operator merges. S4 (server) and S11 (links out) are independent of this.
+
+### What changed
+
+- `cli/findings.py`: `strata findings` (`--repo`/fixtures with envvars, `--baseline`, `--status` default new, `--category`, `--format table|lines|json`), `strata ack ID... [--note]`, `strata unack ID...`. Thin over `triage_rows` / `TriageStore`; the graph loads through `load_or_build` + `load_cache_path` with the MCP server's `CACHE_MAX_AGE_SECONDS`.
+- `lines` = `file:line: [category] label — message (id)`, one per row; no file (or line) prints `-:0:`. Verified against real `vim -q` (entries resolve to file and line) and a Python re of `%f:%l:%m`. Paths are repo-root-relative, so vim runs from the repo root.
+- `ack`/`unack`: `-` reads ids from stdin (one per line, blanks skipped); output is one line per id (`acknowledged` / `already acknowledged` / `unacknowledged` / `not acknowledged`); unknown id -> `InvalidInput` exit 1, nothing written (store enforces). README "Triage from the terminal" has the fzf (`sed -E 's/.* \((.*)\)$/\1/'`) and vim recipes; command table and cli/AGENTS.md updated; docs/reference.md regenerated.
+
+- Review round 1 (head): `_contract.JsonCommand` now treats a `--format json` option (param `fmt`) as JSON mode, like `--json`; `findings` uses it, so `--format json` errors are the `{error, code, hint}` envelope on stdout (table/lines keep stderr text). Test in `tests/test_cli_triage.py`.
+
+- Review round 2 (head, after S11 #86 merged): `strata findings --workbench-url` via `config.load_workbench_url` + `links.finding_path/link`; with a base, `lines` appends ` <url>` after the id, `table` appends the URL to the finding cell, `json` rows gain `url`; no base, unchanged. The fzf `sed` now tolerates the trailing ` <url>`. Merged origin/main `7fe8bb5`; S11's block moved to the archive.
+
+### Deviations from the brief
+
+- Id extraction one-liner uses `sed`, not `cut`/`awk`: labels contain spaces, and the id is the trailing parenthesised field.
+- `JsonCommand` is used via the `--format json` rule above (no envelope for table/lines).
+- A table run prints its count to stderr, so stdout stays only the rows.
+
+### Gates
+
+pytest 524 passed, 1 skipped; ruff check + format --check clean; mypy src clean. Negative control: the 12 new tests run against a detached origin/main worktree: 11 fail (no such command), the 12th (no ids -> exit 2) passes by coincidence. New tests: `tests/test_cli_triage.py`.
+
+## Date: 2026-11-08 — feat/wb-s11-links (links out, workbench S11)
+
+Commit: a3a125a
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S11 of `workbench-spec-2026-11-08.md` (D3 base URL rules, §6b M7).
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D3, S11, M7), links.py, config.py, cli/check.py, outputs/pr_report.py, scripts/pr_comment.py, mcp/server.py, mcp/tools.py.
+Exact Next Steps: twin gate, operator merges. Then S4c: `strata findings` should call `load_workbench_url` + `links.link(base, finding_path(id))` once it lands (TODO: not on main at S11 time, not implemented here). S4 server and the TUI `w` key reuse the same resolver.
+
+### What changed
+
+- `config.load_workbench_url(flag=None)`: the one resolver. Precedence `--workbench-url` > `STRATA_WORKBENCH_URL` > config `workbench_url`; None when unset (never guessed). Valid = `http(s)://…`, or a path ending `.html` / containing `#`; else `InvalidInput` with a hint (CLI exit 1).
+- `strata check`: `--workbench-url`; with a base each failure gets `url` (`finding_path`, joined by `links.link`) in `--json`, and text lines append `<url>`.
+- `outputs/pr_report.build_pr_comment(..., workbench_base=None)`: explore bullets link to `/explore/<model>.<explore>`; `scripts/pr_comment.py --workbench-url` (env/config fallback).
+- MCP `strata_object` (server wrapper only, so `tools.strata_object` and `strata query object` are unchanged): adds `workbench_url` (object page) when a base resolves from env/config.
+- No base: no `url` / `workbench_url` keys and no links anywhere.
+
+### Deviations from the brief
+
+- MCP: only `strata_object` gains `workbench_url`. The other finding-bearing tools (dead-code register, drift) return item lists with no uniform finding id or object node id, so a link there would be a guess; left out.
+- `--workbench-url` has no click `envvar=`: `load_workbench_url` reads the env itself so precedence lives in one place.
+- `strata findings` not on main: nothing added.
+
+### Gates
+
+pytest full green; ruff check + format --check clean; mypy `src/strata_lookml --ignore-missing-imports` clean; `gen_reference.py` regenerated. No-base `check --json` output byte-identical between origin/main (detached worktree) and this branch (`cmp`); the `strata query object` / MCP-vs-CLI equality test and the existing JSON goldens still pass. Fail-before: `tests/test_workbench_links.py` against origin/main errors at collection (no `load_workbench_url`).
+
+## Date: 2026-11-08 — feat/wb-s4b-triage-core (triage core and link builder, workbench S4b)
+
+Commit: 3dc79ff
+  (Latest implementation commit, review round 3; earlier 8dba45c, f6d0d50, 629002d. The PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S4b of `workbench-spec-2026-11-08.md` (D2, D3, D4; mockup items M6, M8).
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D2-D4, S4b, §6b) and validation report (M6, M8), gate.py, config.py, safe_paths.py, errors.py, ir/store.py, ir/types.py, identifiers.py, l1/enrich.py, cli/check.py.
+Exact Next Steps: twin gate, operator merges. Then S4 (router + server) consumes `triage_rows` and `links`; S4c (`strata findings --format lines` + `strata ack`/`unack`) and S11 (links out) can follow S4b directly.
+
+### What changed
+
+- `triage.py`: `TriageStore.open(repo, graph)` at `config.triage_path(repo)` = `~/.strata/triage/<repo_key>.json` (dir via `ensure_private_dir`, file 0600, write via `check_write_destination` + temp + `os.replace`). Document `{version, rev, ids: {id: {category, acked_at, note?, unacked_at?, first_absent_at?}}}`. `.acknowledge(ids, note=None)`, `.unacknowledge(ids)`, `.snapshot()`, `.observe()`.
+- Append-only (M8): unack sets `unacked_at`; re-ack clears it. `observe()` stamps `first_absent_at` the first time a stored id is absent from a category whose check ran, clears it when the id reappears, and prunes the entry once absent for 90 days (`ABSENT_TTL`). A category that did not run is never stamped.
+- Concurrency: writers are serialized by an OS advisory lock on a dedicated `<store>.lock` (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows; 0600, write-guarded by `check_write_destination`, opened `O_NOFOLLOW`, never deleted, never written), held around the rev check and `os.replace`. The kernel releases it when the holder dies, so there is no stale-lock handling. The rev check stays as defence in depth: re-read, apply per id, write `rev+1`, replace only if the on-disk `rev` is still the one read; 3 tries (50/100 ms backoff) then `StrataError("triage state changed concurrently", hint="retry")`. On Windows `msvcrt` gives up after ~10 s -> `StrataError("triage store is locked by another writer", hint="retry")`.
+- Allowlist: `acknowledge` accepts an id only if a current finding carries it or the store already holds it; `unacknowledge` only stored ids. Any miss -> `InvalidInput`, nothing written. Notes cap at 2000 chars.
+- `triage_rows(graph, baseline, store)`: frozen `TriageRow`s, status derived once (D4): baselined (wins over acknowledged, ack record kept, M6) / acknowledged / new for current ids; then acked or baselined ids absent now: fixed when their category ran, not_checked when it did not. Checked categories come from each category's own facts (`FINDING_CATEGORIES` over `analysis_coverage`): usage for dead-code / unused-pdt / zombie-pdt, schema for drift; G16's `content` flag feeds dead code but gates nothing. Integrity counts as always checked.
+- `links.py`: `object_path` (explore/view/pdt/table/field; None for kinds with no page), `finding_path` (`quote(id, safe="")`), `link(base, path)` (no base -> None; `.html` or `#` base -> `<base>#/<path>` replacing any old fragment; else `<base>/<path>`).
+- Import-graph guard (`tests/test_triage.py`): AST walk of strata_lookml's own import closure from triage, links, gate and mcp/tools (function-level imports too) bans `http`, `textual`, `jinja2`, `strata_lookml.workbench`, `strata_lookml.tui`; a second assertion keeps `strata_lookml.triage` out of the gate's closure.
+
+### Deviations from the brief
+
+- `TriageStore.open(repo, graph)`, not `open(repo)`: the allowlist (D4: "enforced in the store") needs the current finding ids, and `observe()` needs which categories ran. `triage_rows` refuses (ValueError) a store opened on a different graph.
+- Each entry also stores its `category` (taken from the current finding at ack time): "fixed" vs "not checked" for an absent acked id depends on whether its category ran, which the id alone does not say.
+- `first_absent_at` is stamped on every stored entry, unacked ones included, so the 90-day TTL also prunes unacked records (otherwise they would never leave the append-only store).
+- `triage_rows` calls `store.observe()`, so reading rows can write the store (only when an absence stamp or prune changed something). No file is created when nothing is stored.
+- One row per id: a duplicated id (G14) is one row with its first record's label, subject and line; `/finding/<id>` (S6) shows all records.
+- HOME is redirected per test module (`_home` fixture in `tests/test_triage.py`), not globally in conftest, so other suites' HOME handling is unchanged.
+
+### Review round 1 (PR #85)
+
+- Codex P2 (rev check and replace not mutually exclusive: two writers that both read rev 0 could both succeed, the last silently dropping the other's ids): fixed with the O_EXCL lock above. New test races a second writer between the first's check and its replace; it now raises instead of landing and being overwritten. Stale-lock and fresh-lock behaviour tested.
+- Artemis should_fix (note validation untested): `test_acknowledge_refuses_a_bad_note` (non-string, over 2000 chars; exactly 2000 accepted).
+- Apollo ACCEPT (note: could not re-run gates read-only).
+
+### Review round 2 (PR #85 @ ae6b416)
+
+- Codex P2 + Artemis should_fix (stale-lock recovery races: A stats a stale lock, B breaks it and takes a fresh one, A unlinks B's live lock): fixed by never breaking the lock. Conservative choice over an fcntl/msvcrt lock, which D4 rules out; the cost is a manual delete after a SIGKILL in a one-read-one-rename window.
+- Artemis note (lock contention reported as "changed concurrently"): contention now raises its own "locked by another writer" error.
+- Codex P2 (an old `first_absent_at` survived re-acknowledging a present id, so the TTL could prune a fresh ack a day later): `acknowledge` clears it when the graph shows the id present.
+- Apollo ACCEPT_WITH_NOTES (could not re-run gates read-only).
+
+### Review round 3 (head direction, superseding round 2's lock)
+
+- Shape fix for the stale-lock race: the O_EXCL lock file and its no-break / staleness handling are gone; an OS advisory lock (above) replaces them. The spec's "no fcntl" (D4) assumed no Windows path; `msvcrt.locking` covers Windows.
+- Tests: the cross-writer race test now runs the second writer in a thread blocked on the lock while the first sits between its check and its replace (both land, rev 2); a child process that takes the lock and is SIGKILLed never blocks the next writer (and a live holder really blocks a non-blocking probe); the lock file is never deleted and a symlink at its path is refused.
+- Per-category coverage (head FYI after G16): a usage fixture without `content_references` still lets an absent dead-code id be fixed; drift without schema is not_checked.
+
+### Gates
+
+pytest 498 passed, 1 skipped after merging origin/main `7abc0ba` (S13 #84 on top of G16 #83; main alone 444 passed, 1 skipped; this slice adds 54); ruff check + format --check clean on src/ tests/ scripts/; mypy `src/strata_lookml --ignore-missing-imports` clean; `check_dashboard_js_syntax.py` and `gen_reference.py --check` pass (no CLI/MCP surface change). Fail-before: `tests/test_triage.py` against origin/main (detached worktree) errors at collection (no `strata_lookml.triage`). Negative controls, each mutation in a throwaway detached worktree failing at least one test: ack-wins-over-baseline, not_checked->fixed, rev check removed (2 fail), allowlist removed, TTL prune removed, re-ack keeps `unacked_at`, symlink read refusal removed, file mode 0644, hash-form link for `#` bases; the import guard fails on each of six planted imports (http, from-http, textual, jinja2, workbench, tui) placed one module down inside a function. Round 1 controls: lock never taken -> the race test fails (plus the three lock-seam tests); note validation removed -> both bad-note cases fail. Round 2 control: ack keeping the old absence stamp -> the retention test fails. Round 3 controls: the new tests against 629002d fail 6 (race, killed holder, dedicated lock, interrupted write, both interleave seams); `flock` not taken -> race + killed-holder tests fail; every category counted as run -> both not_checked tests fail.
+
+## Date: 2026-11-08 — feat/wb-s13-diff (strata diff + run provenance, workbench S13)
+
+Commit: 58b7373
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S13 of `workbench-spec-2026-11-08.md` (§6b Q3 dev vs prod, options A+B).
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (§6b), gate.py, pipeline.py, cli/{check,build_ir,main,_contract}.py, errors.py.
+Exact Next Steps: twin gate, operator merges. On a main move, merge `origin/main`, hand-resolve, regenerate the reference, re-run the gates. Workbench/TUI can read `graph.metadata["source"]` and the `strata diff` JSON for a "new on this branch" filter.
+
+### What changed
+
+- `provenance.py`: `git_source(repo)` -> `{commit, branch, dirty}` (read-only `rev-parse`, `symbolic-ref`, `status --porcelain -- .`; branch "detached" on a detached HEAD; None outside git or without git). `resolve_commit` maps a ref via `rev-parse --verify <ref>^{commit}` (InvalidInput + hint on unknown; a leading-dash ref never reaches git). `materialised` exports a commit with `git archive | tarfile (filter="data")` into a system temp dir removed on exit.
+- Provenance is stamped in `pipeline._repo_graph` into `graph.metadata["source"]` (and refreshed on a cache hit in `load_or_build`), and surfaced as an additive `source` key in `strata check --json` and `strata build` (text and JSON).
+- Codex P1s fixed: every provenance/diff git call runs with `--no-optional-locks` + `GIT_OPTIONAL_LOCKS=0` (a plain `git status` rewrote `.git/index` after an mtime-only change; test asserts index bytes + mtime unchanged, fails on 97c2953). Snapshot orchestration and classification moved to `strata_lookml/diff.py` (`diff_findings(...) -> DiffResult`); the click command only parses, renders and sets the exit code.
+- Export links: a committed symlink/hardlink pointing outside the project is skipped (the IR parser ignores such links anyway) instead of aborting the whole `git archive` extraction; other filter rejections (`..` paths, device files) still raise. `--untracked-files=normal` on the dirty check so `status.showUntrackedFiles=no` cannot hide untracked LookML.
+- `strata diff <base> [<head>] [--usage-fixture] [--schema-fixture] [--fail-on-new] [--json]`: both sides analysed with the same fixtures, `finding_records` ids classified new / fixed / unchanged; `--json` `{base:{ref,commit}, head:{ref,commit[,dirty]}, new, fixed, unchanged_count}`. Head defaults to the working tree.
+
+### Deviations from the brief
+
+- `test_security`'s BigQuery test now fakes `subprocess` inside the `generate_schema` module only (a proxy namespace) instead of the global `subprocess.run`, so provenance's git calls are not intercepted; production code is not shaped around the fake.
+- `test_check_json_is_stable` now drops the additive `source` key before its exact comparison (the fixture repo sits in a git checkout).
+- Run from a project subdirectory, `git archive` exports that subtree only, so the temp copy is rooted at the project (no prefix handling needed).
+- Working-tree head also reports `dirty`; the spec listed only `ref`/`commit`.
+
+### Gates
+
+pytest 434 passed, 1 skipped, ruff check + format --check clean, mypy `src/strata_lookml` clean, `docs/reference.md` regenerated by script. Negative control: `tests/test_diff.py` against origin/main code (detached throwaway worktree, PYTHONPATH to its `src`) fails 9 of 10; the only pass is the non-git "source omitted" case.
+
+## Date: 2026-11-08 — fix/wb-g16-content-coverage (content coverage, workbench G16)
+
+Commit: 5c5db7b
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: fix — G16 (S2 #82) of `workbench-spec-2026-11-08.md` §6b.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the workbench spec, l1/{enrich,provider,fixtures,replay,looker}.py, mcp/tools.py.
+Exact Next Steps: twin gate, operator merges. On a main move, merge `origin/main`, hand-resolve, regenerate the reference, re-run the gates.
+
+### What changed
+
+- `analysis_coverage` gains `content`, read from `l1["content_checked"]` which `enrich_graph` writes as `content_references is not None`. Old caches lack the key and read as not checked.
+- Providers say "not provided": `FixtureUsageProvider` returns None when `content_references` is absent, `ReplayUsageProvider` when `content_usage_rows` is absent; `UsageFacts.content_references` is `list | None`. The Looker provider's query always returns a list (ran, zero rows = checked).
+- `strata_object`: `content` is null unless usage AND content were loaded; `coverage.content_checked` added. `strata_usage_summary` carries `content_checked`. Dashboard `COVERAGE` carries `content` additively.
+- `_dead_code` unchanged: `content_keys` None-vs-empty already skipped the content leg; it now actually receives None for an absent section.
+
+### Gates
+
+pytest 428 passed, 1 skipped, ruff check + format --check clean, mypy `src/strata_lookml` clean, dashboard JS syntax check passes, reference regenerated by script. Golden: `strata check --json` byte-identical to origin/main (built_at filtered) for gcs_analytics and enterprise_mono. Negative control: the new `test_strata_object.py` cases on origin/main code (detached worktree, removed) fail 5 of 20 (KeyError on `content_checked`).
+
+## Date: 2026-11-08 — feat/wb-s1-finding-records (finding record seam, workbench S1)
+
+Commit: 5676289
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S1 of `workbench-spec-2026-11-08.md` (G4, G8, G14, D2; mockup items M1, M3).
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the workbench spec and validation report, gate.py, ir/source_lines.py, l1/{enrich,schema,types}.py, ir/resolver.py, tests/test_cli.py.
+Exact Next Steps: twin gate, operator merges. S2 and S3 land serially; on a main move, merge `origin/main`, hand-resolve, regenerate the reference, re-run the gates.
+
+### What changed
+
+- `gate.finding_records(graph)`: one record per opt-in finding, `{category, id, message, label, subject_id, source_file, source_line, evidence_ids, cost_usd?}`. `findings_by_category` is now a projection (`{category, id, message}` rows, None where facts were not loaded) and `baseline_document` still projects ids from that, so there is one source of findings.
+- Subjects: dead view -> `view:<name>`, dead explore -> its explore node, PDT -> `pdt:<view>`, missing_column -> the field node, missing_table -> `physical_table:<name>`. `cost_usd` only on PDT records.
+- Labels (M3): dead-code and PDT drop the prefix; missing_column `<view.field> <- <table>.<col>` (project and dataset dropped); missing_table `<dataset>.<table>`. Full id stays the key.
+- M1: `attach_source_lines` gives `pdt:<name>` the line of `view:<name>`.
+- Integrity: `finding_records` leads with integrity records (label `subject: reason`); `findings_by_category` covers the opt-in categories only.
+- Merged S2 (#82): `strata_object`'s per-category `_node_finding_ids` is replaced by a match on `finding_records` `subject_id` (a table also lists the column drift whose evidence names it). New test asserts every record lands on its subject node's `findings`.
+- G14: duplicate ids yield multiple records, ids unchanged; the baseline de-duplicates.
+
+### Deviations from the brief
+
+- (Closed in review.) Integrity failures are records too (category `integrity`, the gate's ids); `_integrity_failures` projects from them. Resolution errors carry no node, file or line, so `subject_id`/`source_file`/`source_line` are None there; explore failures cite their explore node.
+- `physical_table` nodes have no line, so a missing_table record cites ONE referencing node, a view (`view->physical_table`) or a PDT (`pdt->upstream`), first by (source_file, line, id), and takes both file and line from it (Codex P2: never mixed coordinates).
+- G14 is not reachable from LookML: field ids are `view.field`, and a dotted-name pair collapses to one field node. The collision test injects a duplicate drift record into the L1 facts.
+
+### Gates
+
+pytest 424 passed, 1 skipped, ruff check + format --check clean, mypy `src/strata_lookml` clean. Golden: `strata check --fail-on all --json` and `--write-baseline` outputs byte-identical to origin/main for enterprise_mono, gcs_analytics and thelook (fixtures). Negative control: `tests/test_finding_records.py` on origin/main code (detached worktree) fails to import `finding_records`, and its PDT nodes have `source_line` None on all 5.
+
+## Date: 2026-11-08 — feat/wb-s3-jinja (workbench S3: Jinja rendering foundation)
+
+Commit: 905cee5
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S3 (D1, D6, §6a/§6b Q2 revised) of `workbench-spec-2026-11-08.md`.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the workbench spec (D1, D6, S3, Q2), pyproject.toml, mcpb/, tests/test_security.py.
+Exact Next Steps: twin gate, operator merges. S4b onward builds pages on `workbench.render.render()`; S10 retires `outputs/dashboard.py`.
+
+### What changed
+
+- New package `strata_lookml.workbench` (render.py, templates/_base.html, _smoke.html, _smoke.txt). One Environment factory: `PackageLoader`, `select_autoescape(default_for_string=True, default=True)` (escapes every extension), `StrictUndefined`, no extensions. `render(name, **ctx)`. `safe_svg()` is the only `Markup(` site.
+- `jinja2>=3.1.3,<4` added to runtime dependencies (dbt-core's range; MarkupSafe comes with it). The wheel already packages all of `src/strata_lookml`, so templates ship; the mcpb shim pins `strata-lookml==` and needs no change. Dashboard untouched; L0 import guard green.
+- `tests/test_workbench_render.py`: hostile-string escaping (text + attribute positions), StrictUndefined, autoescape on for .txt/unknown/string templates, static template scan (`|safe`, `autoescape false`, `Markup(`), AST scan for `Markup(` outside `safe_svg`, wheel contents + `Requires-Dist: jinja2`.
+
+### Gates
+
+pytest 400 passed, ruff check + format --check clean, mypy (CI invocation) clean, `docs/reference.md` regenerated with no diff. Negative controls (each planted, tests fail, then restored): `|safe` in the real template (5 fail incl. template scan); `Markup(` in a stray module (module scan fails); `autoescape=False` (5 fail); `default=False` (txt test fails); lax `Undefined` (2 fail); plus planted-violation tests for both scans.
+
+## Date: 2026-11-08 — feat/wb-s2-strata-object (workbench S2: `strata_object`)
+
+Commit: 73dbfcc
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — slice S2 of `workbench-spec-2026-11-08.md` (D2, G3/G6, M5; operator Q5: yes, an MCP tool).
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, workbench spec + validation (M5), mcp/{tools,server}.py, cli/query.py, identifiers.py, l1/{enrich,types,schema}.py, gate.py.
+Exact Next Steps: twin gate, operator merges. S1 (`finding_records`) and S3 land in parallel; once S1 merges, `_node_finding_ids` in `mcp/tools.py` should read `finding_records(...).subject_id` instead of matching per category.
+
+### What changed
+
+- `mcp/tools.strata_object(graph, kind, name)` for explore | view | pdt | table | field: `{kind, id, name, source_file, source_line, upstream, downstream, findings, coverage, content, details}`. Names resolve through `identifiers.py` (`model.explore`, `view.field`, table suffix); ambiguous -> InvalidInput with candidates, unknown -> NotFound.
+- Reuse, not re-derivation: explore lineage from `strata_explore_deps`, table downstream from `strata_impact`, view/field downstream from `view_consumer_map`, PDT downstream from `direct_view_consumers`; findings are the ids of `gate.findings_by_category` records on the node (dead-code, PDT, drift).
+- M5: explores carry `content` = `{reference_count, by_type, items, window, window_label}` from the existing L1 `content_references` / `evidence_facts` counts. The window is the usage period the facts were pulled for (`l1.period`, 30d in the fixtures), labelled "viewed in <days>d", not 90d and not all-time. `content` is null (never 0) when usage was not checked, and for non-explore kinds. Content items also appear as the explore's downstream.
+- MCP tool `strata_object` (read-only, every parameter described) and CLI `strata query object KIND NAME` (JsonCommand). README tool counts (19 / 18 read-only) and table, `docs/reference.md` regenerated.
+- `gate` is imported lazily inside `_node_finding_ids` (gate -> synthesis.slices -> mcp.tools would otherwise cycle).
+
+### Deviations from the brief
+
+- Window label is "viewed in 30d" (the data's real window), not the spec's "90d" — the fixtures and the Looker provider default to 30 days; the label is read from `l1.period`.
+- PDT `source_line` is null until S1 (M1). Added a `details` key (kind-specific facts: explore joins/field count, field definition, PDT ledger record, view field count) beyond the brief's list.
+
+### Gates
+
+- [x] pytest 397 passed; ruff check; ruff format --check; mypy src/strata_lookml --ignore-missing-imports; docs/reference.md regenerated.
+- [x] Fail-before: `tests/test_strata_object.py` against a detached worktree of origin/main errors at collection (no `strata_object`).
+
+## Date: 2026-11-08 — fix/n9-model-scoped-explores (explores keyed by model, finding N9)
+
+Commit: 4ad8164
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: patch — finding N9 of `ux-agentic-cli-docs-spec-2026-11-08.md` (context: D4, D13).
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the spec (§2 N9, D4, D13), ir/{parser,builder,resolver,types,store,source_lines}.py, identifiers.py, navigate.py, validation.py, mcp/tools.py, l1/{enrich,types}.py, synthesis/slices.py, outputs/{dashboard,pr_report,artifacts}.py, pipeline.py, tests/test_identifiers.py.
+Exact Next Steps: twin gate, operator merges. S8 #78 is merged in (handoff hand-resolved, its block archived; reference regenerated, identical to main's). Last PR of the spec program.
+
+### What changed
+
+- Root cause was the resolver, not the ids: explore node ids were already `explore:<model>:<name>`, but `_collect_declarations` keyed explore definitions by name across all models, so a second model's same-named explore became a refinement of the first (one node, the second model's base view/joins, the first model's view orphaned).
+- `ir/resolver._resolve_explores`: per-model namespaces. Layers, later wins: the one other model defining a name (cross-model `extends` base — thelook and enterprise_mono rely on it) < explores declared outside model files (shared, one model-less node as before) < the model's own. A model-file refinement of a name the model does not define goes to the shared explore if one exists; it never reaches another model's node. Errors de-duplicated across namespaces. Explores emitted by (name, model).
+- One derivation: `ir.types.explore_id(model, name)` (`explore:<model>:<name>`) and `explore_key(model, name)` (`<model>.<name>`, the L1 fact key). Consumers routed: resolver, identifiers, navigate, validation, mcp/tools (`strata_explore_deps`, impact), synthesis/slices, l1/enrich (dead code, view consumers, evidence facts), l1/types (`ExploreUsage.key`, `ContentReference.explore_key`), outputs/dashboard (usage map, dead lookup, query count), outputs/pr_report. Not routed: the dashboard JS `exploreNodeIdFromKey` (JS-side mirror of the same rule; unchanged format) and `navigate._match_explores`, which parses ids.
+- `ir/store.IR_FORMAT = 2`, recorded in `describe_inputs`; a cache written before it has no `ir_format`, so its inputs never match and it is rebuilt.
+- Dashboard: graph nodes carry `display_label` = `model.explore` when another model has an explore of that name (else the bare name); the cytoscape label (`d.short`) uses it. `label` stays the bare name because the JS builds `model.label` fact keys from it.
+- Fixture `tests/lookml/twin_models` (in-tree, not a submodule): `retail.orders` over `retail_orders`, `wholesale.orders` over `wholesale_orders` + a wholesale-only refinement joining `accounts`.
+
+### Deviations from the brief
+
+- Id scheme kept as `explore:<model>:<name>` rather than the suggested `explore:<model>.<explore>`: the existing ids were already model-scoped, every artifact/evidence id and dashboard anchor uses them, and `:` stays unambiguous where `.` is not (identifiers.py already handles explore names containing a dot). No id format changes; the only visible change is the label of a shared-name explore.
+- Cross-model `extends` fallback kept (not real Looker semantics, but enterprise_mono's fixture uses it across 6+ models and `strata check` fails without it).
+
+### Gates
+
+pytest 381 passed after merging S8 #78 (369 before the merge; 365 on the original base; +5 in `tests/test_model_scoped_explores.py`, -1: the hand-built ambiguity test in test_identifiers.py is replaced by the real-LookML one), ruff check + format --check clean, mypy clean (CI invocation), dashboard JS syntax OK, `docs/reference.md` regenerated with no diff. Negative controls: the new tests against origin/main code (detached worktree, PYTHONPATH to its src) fail 5 of 5 (merged node with `wholesale_orders`; dead set `{view retail_orders}`; DID NOT RAISE InvalidInput; `only_b` leaked into model a; KeyError on the missing node). Mutations: dropping `ir_format` from `describe_inputs` fails the cache test (serves the merged graph); dropping the cross-model layer fails 4 existing tests (thelook/enterprise check + scenarios). `strata outputs` for gcs_analytics, thelook, enterprise_mono (the CI fixtures) is identical to origin/main's apart from timestamps (all 8 JSON artifacts; `strata outputs` writes no dashboard HTML); emitting by (name, model) is what keeps enterprise_mono's register order — per-model emission had reordered it.
+Review (Artemis should_fix x2 + note, dashboard.py): the first cut put `model.explore` in `label`, and the JS builds `${model}.${label}` usage keys and tooltips from it, so a shared-name explore looked up `retail.retail.orders` and always read "no usage row". `label` is bare again; display goes through `display_label`. Test asserts both fields (fails on 794f563: KeyError display_label).
+Review (Codex P1, resolver.py): the shared namespace resolved alone, so a shared explore extending a model-defined base lost the base's `from`/joins and reported `missing_extends_target`. The shared namespace now resolves through the same `resolve_scope` as a model's (model ""), with every uniquely-owned model explore as a fallback. Test `test_a_shared_explore_extends_a_model_defined_base` (fails on 794f563: `('derived', []) == ('orders', ['accounts'])`).
+Review (Codex P2, resolver.py): each namespace resolved every fallback definition, so an unused fallback chain through an ambiguous base added a resolution error and failed integrity. `_resolve_named_objects(roots=)` resolves only the namespace's own explores and the ancestors they extend (cycle detection on that subgraph too). Test `test_an_unreached_ambiguous_fallback_adds_no_resolution_error` (fails on 794f563; also fails when `roots=` is dropped). Post-round: pytest 383 passed, ruff/format/mypy/JS syntax clean, reference unchanged, CI-fixture artifacts still identical to origin/main.
+
+## Date: 2026-11-08 — feat/s8-mcp-validate (honest `mcp validate`, spec S8)
+
+Commit: cccea71
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S8 (D8; finding B4) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the spec (B4, D8, S8), cli/mcp.py, config.load_cache_path, pipeline.build_graph, l1 fixture loaders, tests/test_cli.py.
+Exact Next Steps: twin gate, operator merges. If another lane lands first, merge `origin/main`, hand-resolve handoff/CHANGELOG, re-run `python scripts/gen_reference.py`.
+
+### What changed
+
+- `cli/mcp.py` `mcp validate`: every check is pass (✓), warn (`~`, never affects exit) or fail (✗, exit 1). It builds the graph with `pipeline.build_graph` and reports node counts by kind, so "ready" means it parsed. Fails: repo missing, no `.lkml` files (the pipeline's `StrataError`), any other build crash, a configured `STRATA_USAGE_FIXTURE`/`STRATA_SCHEMA_FIXTURE` that is missing or does not load. Advisories: cache not built (hint: the server builds it on start; `strata build` pre-warms it — no mention of `strata outputs`), Looker token missing (only needed for `--looker-url`), fixture env unset (hint names `usage_checked=false` / `schema_checked=false`), BQ project unset. The cache path comes from `config.load_cache_path` (honours `STRATA_CACHE_PATH`).
+- `--json` emits `{ready, checks: [{name, status, message, hint}], counts}`; exit code is the same.
+- Tests: `tests/test_mcp_validate.py` (8, HOME in tmp); `tests/test_cli.py` assertions updated (`repo path: exists`; an empty dir now exits 1). README sample and regenerated `docs/reference.md`.
+- Review (Codex P2, cli/mcp.py): validate only called the fixture loaders, so a fixture that loaded but broke enrichment read as ready. It now also runs `build_graph(repo, usage, schema)` (the server's startup path, no cache write) as a `fixture enrichment` check; any exception is a ✗. Upstream, `FixtureSchemaProvider` rejects non-string column entries / missing names with `InvalidInput` instead of a later TypeError in `enrich_schema_drift`. Tests fail on c523242 (4 of the 4 new). Fix commit cd0f86f.
+
+### Deviations from the spec
+
+- Fixtures are checked individually (one `usage facts`, one `schema facts` check) rather than one combined "no facts" advisory, so a half-configured setup names which one is missing.
+- The "never mentions `strata outputs`" test already passed on origin/main (S7 had removed that remedy), so it guards against regression rather than proving a fix.
+
+### Gates
+
+pytest 373 passed, ruff check + format --check clean, mypy `src/strata_lookml` clean. Negative control: `tests/test_mcp_validate.py` run against origin/main code (detached worktree, `PYTHONPATH` on its `src`) fails 7 of 8; the passing one is the `strata outputs` guard.
+
+## Date: 2026-11-08 — feat/s7-cache-location (IR cache location + identity, spec S7)
+
+Commit: ce24f62
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S7 (D7; findings N1, N2; addendum from #70) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the spec (§2 N1/N2, D7, S7 + addendum), config.py, ir/store.py, pipeline.py, mcp/server.py, cli/{build_ir,mcp,main}.py, l1/looker.py (token dir helpers), security/deployment docs.
+Exact Next Steps: twin gate, operator merges. S8 (`mcp validate` readiness) builds on `config.load_cache_path` and `ir.store.cache_age_seconds`/`cache_inputs`; it rewrites the cache line of `mcp validate` (S7 only routed it through the resolver). If S3/S5/#68 land first, merge `origin/main`, hand-resolve handoff/CHANGELOG, re-run `python scripts/gen_reference.py`.
+
+### What changed
+
+- `config.py`: `default_cache_path(repo)` = `~/.strata/cache/<repo-name>-<sha256(abs path)[:12]>.db`; `load_cache_path(repo, cache=None)` = `--cache` → `STRATA_CACHE_PATH` → default, the one resolver; `ensure_private_dir(dir, tighten=)` (missing levels created 0700; `tighten` chmods an existing Strata-owned dir). `l1/looker.prepare_token_dir` now creates through `ensure_private_dir` (refusal rule unchanged).
+- `ir/store.py`: the cache row stores `inputs` (repo path + `lookml_fingerprint` — count, max `mtime_ns`, total size, hash of relative paths over `ir/parser.lkml_paths` — and fixture paths + `mtime_ns`, from `describe_inputs`); `save_ir` writes a 0600 temp file beside the target and `os.replace`s it (readers see the old or new cache, never half; an interrupted write leaves the old one), dir 0700 (tightens `~/.strata/cache`); readers (`cache_age_seconds`, `cache_inputs` via `_read_cache_column`) treat a missing table/column or a non-SQLite file as a miss, and `load_or_build` treats a failed `load_ir` after the freshness check as a miss; `cache_inputs`, `cache_is_fresh(path, inputs, max_age)`.
+- `pipeline.py`: `build_and_cache` (inputs captured before the build) and `load_or_build` (reuse only when inputs match and age < max). The server's `load_configured_graph` and `strata build` go through them; the four path decisions (server `_cache_path`, build, `mcp validate`, `mcp config`) are gone.
+- `strata build --cache` declares `STRATA_CACHE_PATH`. `strata clean` removes the repo's `~/.strata/cache` entry plus legacy `strata_ir.db` under the repo; `--repo` declares `STRATA_REPO_PATH` (addendum).
+- Docs: security-hardening write table, enterprise-deployment, SECURITY.md, README (commands table + MCP layer note), cli-guide; regenerated `docs/reference.md`; CHANGELOG Changed with the compat note.
+
+### Deviations from the spec
+
+- `strata clean` deletes the default-location entry, not a cache at `STRATA_CACHE_PATH`/`--cache` (a user-chosen path is not Strata's to delete). Without `--repo`/env it cleans the cwd's entry.
+- The N1 test asserts `usage_checked` (S2's field) rather than the spec's older `has_l1` wording.
+- `ensure_private_dir` creates every missing level 0700, so a custom `--token-path` with missing parents now gets 0700 parents too (narrower than before).
+
+### Gates
+
+pytest 365 passed after merging S12 #77 (277 before S7; +18 in `tests/test_cache_location.py`, +23 from merging S3 #73, +12 from S5 #72, +16 from S10 #68, +1 from S11 #75), ruff check + format --check clean, mypy clean (CI invocation). Negative controls: the new tests against `origin/main` code (detached worktree) fail 6 of 7 — the server test fails `usage_checked False is True`; the passing one is the same-name-repos invariant of the new resolver. Mutations: `cache_is_fresh` ignoring inputs fails the N1 test; dropping the `.lkml` fingerprint from the inputs fails the lkml-edit test (`13 == 13 + 1`); dropping the 0600 create/chmod fails the mode test. Real `~/.strata` untouched by the suite (no `cache/` dir).
+
+Review (head): the repo was keyed by path only, so a `.lkml` edit inside the reuse window served a stale IR. Inputs now carry a stat-only `.lkml` fingerprint over the parser's own discovery; `test_server_rebuilds_after_a_lkml_edit_within_the_reuse_window`.
+Review (Codex P2, store.py): the drop/create/insert ran with DDL in autocommit, so a concurrent server start saw no `ir_cache` table and `cache_age_seconds` raised; a crash between the steps left a cache that never self-healed. Now temp file + `os.replace`, and damaged caches are a miss. Tests: `test_interrupted_cache_write_leaves_the_previous_cache_whole`, `test_server_rebuilds_a_damaged_cache_instead_of_failing[drop_table|not_a_database]` — all 3 fail on the previous head d40b07b (`assert None is not None`, `no such table: ir_cache`, `file is not a database`). `test_load_ir_open_cannot_create_…` now expects `cache_age_seconds` → None (miss) instead of a raise; its no-ghost-file invariant is unchanged.
+Review (Codex P2, store.py:118, Windows): `os.replace` over a cache another process has open raises PermissionError, and `load_ir` left its connection open until GC. `load_ir` now closes via `contextlib.closing` (the other readers already closed in `_read_cache_column`); `save_ir` retries the replace 3 times with short backoff, then drops the temp file, keeps the old cache and emits a RuntimeWarning — the build/start still returns the fresh graph. Tests: `test_cache_swap_failure_keeps_old_cache_and_still_serves_the_new_graph`, `test_load_ir_closes_its_connection`; both fail on the previous head 85c8ac6 (PermissionError propagates; DID NOT RAISE ProgrammingError).
+Review (Codex P1, store.py:149): `--cache`/`STRATA_CACHE_PATH` naming a `.lkml` file would be replaced by the SQLite cache (read-only breach). Same class as #72's `--write-baseline` P1, so the guard is now ONE helper, `safe_paths.check_write_destination(path, what=, is_ours=)` (symlink final component, `.lkml`/`.lookml`, directory, existing file not ours → `InvalidInput`), used by `gate.write_baseline` (its inline `_check_baseline_destination` deleted; `is_ours` = loads as a baseline; `strata check` maps `InvalidInput` to exit 2 as before) and `ir.store.save_ir` (`is_ours` = inside `~/.strata/cache`, or SQLite magic header). `load_cache_path` now uses abspath instead of resolve() so a symlinked `--cache` reaches the guard as a symlink. Consumers enumerated: gate.py, ir/store.py; chart writers keep their own sandbox guard (different contract: fixed dirs + O_NOFOLLOW). Tests: lkml / symlink / non-SQLite destinations refused with the file untouched (all 3 fail on d6e9fc7), existing Strata cache at a custom path replaced (positive control); #72's baseline destination tests pass unchanged; removing the `is_ours` check fails both the cache and baseline non-ours tests.
+Merge of S9 (#76): `strata validate`'s `~/.strata/logs` now goes through the same `config.ensure_private_dir` (was a bare mkdir 0700) and the log name through `config.repo_key` — the `<name>-<sha256[:12]>` rule the cache path also uses, now derived in one place.
+Review (Codex P1, store.py:114): outside `~/.strata/cache`, any SQLite file counted as ours, so `--cache` at a user's own database replaced it. `is_ours` there is now `ir.store.is_strata_cache`: SQLite header, opened `mode=ro` and closed, exactly one table `ir_cache` with the Strata columns (`id, built_at, payload` [+ `inputs`], so caches from earlier releases still count). `safe_paths.is_sqlite_file` deleted (no other consumer). Test: `test_build_refuses_to_overwrite_an_unrelated_sqlite_database` (fails on c4be02b; its `users` row survives); the custom-path replace and managed-dir damaged-cache tests still pass.
+
+## Date: 2026-11-08 — feat/s12-port-fallback (dashboard port fallback, spec S12)
+
+Commit: 8393a08
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S12 (D9; finding U11) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the spec (U11, D9, S12), cli/dashboard.py, tests/test_dashboard_host.py.
+Exact Next Steps: twin gate on the PR, operator merges. Other wave lanes land serially; merge `origin/main`, hand-resolve handoff/CHANGELOG and regenerate `docs/reference.md`.
+
+### What changed
+
+- `cli/dashboard.py`: `bind_server` binds `127.0.0.1`. Without `--port` (click parameter source is DEFAULT, not a value comparison) and 8765 busy, it tries `FALLBACK_PORTS` (8766-8785) and the command prints the URL actually bound. An explicit `--port` that is busy raises `StrataError` (exit 1) naming the port; a fully busy range is a `StrataError` naming the range. Only `EADDRINUSE` triggers fallback; other `OSError`s propagate. `make_handler` gets the bound port, so the Host allow-list follows it.
+- Dropped the `lsof ... | xargs kill -9` advice from `skills/governance/strata_workflow.md`; `docs/runbook.md`, `docs/security-hardening.md` and the regenerated `docs/reference.md` describe the fallback.
+- Twin-gate fix: the dashboard server relied on EADDRINUSE, but `allow_reuse_address=True` lets a bind succeed on a port in use on Windows, so fallback would never trigger. The exclusive-bind server moved from `l1/oauth.py` into `strata_lookml/loopback.py` (`ExclusiveHTTPServer`), used by both the OAuth receiver and the dashboard; the dashboard no longer sets `socketserver.TCPServer.allow_reuse_address` globally.
+- Codex P2: Windows reports an exclusive listener as WSAEACCES (errno EACCES / winerror 10013), not EADDRINUSE. `loopback.port_in_use(exc)` is the one predicate (EADDRINUSE; on win32 also EACCES/10013) used by `bind_server` for both fallback and the explicit-port error.
+
+### Gates
+
+pytest 339 passed (10 in `tests/test_dashboard_port.py`, on self-bound high ports; `DEFAULT_PORT`/`FALLBACK_PORTS` monkeypatched, never the real 8765), ruff check and format --check clean, mypy `src/strata_lookml` clean. Negative control: on a detached origin/main worktree the new tests error (no `DEFAULT_PORT`); mutating `make_handler(candidate)` to the requested port fails the allow-list test, and treating `--port` as never explicit fails both explicit-port tests.
+
+
+## Date: 2026-11-08 — feat/s9-user-project (resolve the user's project; one conductor parser; hide lint, spec S9)
+
+Commit: 511cf4c
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S9 (D10, D11; findings B8, U8, U9, N3) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the spec, cli/conductor.py, cli/validate.py, cli/lint.py, mcp/tools.py.
+Exact Next Steps: twin gate on the PR, operator merges. Parallel lanes (S7, S11, S12) land serially; merge `origin/main`, hand-resolve handoff/CHANGELOG and regenerate `docs/reference.md`.
+
+### What changed
+
+- New `conductor_state.read_status`, used by `strata conductor status` and MCP `strata_conductor_status`. `active_slice` is line-anchored and null when absent or `none` (the old MCP regex captured prose). MCP now always returns all six keys (null when unknown).
+- `validate`: project root is `--project-root`/`CONDUCTOR_PROJECT_ROOT`, else `load_repo_path()`; git checks run in that project; labels print the real relative path. `--check-replay` without `--replay` uses `<project>/tests/fixtures/replay_facts.json` only if present, else fails with "pass --replay".
+- `lint` hidden (still invocable); removed from README and cli-guide. `generate-schema --repo` reads `STRATA_REPO_PATH`.
+
+### Gates
+
+pytest 335 passed, ruff check/format, mypy clean. Negative control (origin/main, new tests copied in): all 7 new tests fail.
+
+
+## Date: 2026-11-08 — feat/s11-unknown-explores (explores "unknown" without usage facts, spec S11 / N7)
+
+Commit: b6ee775
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: fix — spec S11 (finding N7) of `ux-agentic-cli-docs-spec-2026-11-08.md`; the KPI half of S11 was folded into #65.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the spec (N7, S11), outputs/AGENTS.md, outputs/dashboard.py, the node harness in tests/test_l1_synthesis_outputs.py.
+Exact Next Steps: twin gate on the PR, operator merges.
+
+### What changed
+
+- `outputs/dashboard.py`: `NODE_PALETTE` gains `explore_unknown` (neutral grey, emitted as `--n-explore-unknown` like every other entry). `_build_graph_data` reads `analysis_coverage(graph)["usage"]` and stamps explore nodes `status` = `dead` / `active` / `unknown`; with no usage facts they take the unknown colour. The decision is serialized from coverage, not inferred in JS. The legend gains an "Unknown (no usage facts)" swatch and a note ("Usage facts not loaded — explore activity unknown") rendered visible only when usage is absent; the node badge reads UNKNOWN instead of KEEP. With usage loaded nothing changes.
+
+### Gates
+
+pytest 329 passed, ruff check and format --check clean, mypy clean, `scripts/check_dashboard_js_syntax.py` passes. Negative control: the new test run against a detached `origin/main` worktree fails (no `status` on explore nodes).
+
+
+## Date: 2026-11-08 — feat/s10-chart-columns (chart column validation + --x/--y/--color, spec S10)
+
+Commit: 6808e19
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S10 (D12; finding B6) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, the spec (§1, B6, D12, S10), viz/render.py, cli/chart.py, mcp/tools.py, the four chart templates.
+Exact Next Steps: twin gate on the PR, operator merges. Other wave-B lanes (S2, S4, S6) land serially; merge `origin/main`, hand-resolve handoff/CHANGELOG and regenerate `docs/reference.md`.
+
+### What changed
+
+- `viz/render.py`: `_check_encoding_columns` runs in `render_chart` (the one seam for `strata chart`, `strata-chart`, MCP `strata_render_chart` and `query navigate --chart`) after empty template channels are stripped. Every `encoding.*.field` must be a key in the union of row keys, else `InvalidInput` naming the missing and the available columns. The check covers single-view charts only: layered, composite (concat/facet/repeat/spec) and transform specs are passed to Vega unchecked, and `aggregate: count` / field `*` channels are skipped. Array channels (tooltip) are walked and Vega field paths (`a.b`, `a[0]`, `a\.b`) are parsed to their first component. Templates with `show_labels` are still checked (the check runs before they are layered). No rows means nothing to compare, so it passes.
+- `cli/chart.py`: the four template commands are registered once by `_template_command`; each gains `--x/--y/--color`, which set the channel's field (adding the channel if the template lacks it). Help text lists the required columns and optional channels, read from the template YAML at import.
+- README Charts section, CHANGELOG, regenerated `docs/reference.md`.
+
+### Gates
+
+pytest 328 passed (16 in `tests/test_chart_columns.py`), ruff check and format --check clean, mypy `src/strata_lookml` clean. Negative control: with the check replaced by `pass`, the CLI mismatch test and the MCP isError test fail; the override and help tests fail on main because the options do not exist.
+
+
+## Date: 2026-11-08 — feat/s5-check-baseline (`strata check --baseline`, spec S5)
+
+Commit: 4d71071
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S5 (D1 rest) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: small
+Context Loaded: AGENTS.md, the spec (D1, S4, S5), gate.py, cli/check.py, tests/test_cli.py, README CI Gate.
+Exact Next Steps: twin gate, operator merges. Merge `origin/main` when S3/S7/#68 land (hand-resolve handoff/CHANGELOG, `python scripts/gen_reference.py`).
+
+### What changed
+
+- `gate.py` owns the baseline: `write_baseline`/`baseline_document`, `load_baseline` (`BaselineError`), `findings_by_category` (was private), and `evaluate_gate(..., baseline=)` which subtracts known ids from the `--fail-on` categories before failing. `cli/check.py` only parses flags and formats.
+- File format: JSON `{"version": 1, "findings": {category: [sorted unique ids]}}`, trailing newline; only categories whose facts were loaded are written.
+- With `--baseline` the result adds `baselined` and `stale_baseline_ids` (stale = baselined id absent from a loaded category; a category not loaded this run is not judged). Without it the `--json` shape is unchanged.
+- README CI Gate section (legacy-repo adoption), CHANGELOG Added, regenerated `docs/reference.md`.
+
+### Deviations from the spec
+
+- Ids are stored per category, not one flat list, so stale detection cannot misfire on a category whose fixture is not loaded in the checking run.
+- `--write-baseline` also runs the gate afterwards (integrity failure still exits 1); it is mutually exclusive with `--baseline`.
+- Unreadable/invalid baseline exits 2 via `click.UsageError` (a `StrataError` would exit 1 per the CLI contract).
+
+### Gates
+
+pytest 285 passed (+8 in `tests/test_cli.py`), ruff check + format --check clean, mypy clean (CI invocation), `gen_reference.py --check` clean. Negative controls: the new tests run against a detached `origin/main` worktree fail 8 of 8 (the bad-baseline cases assert our message names the file, so click's "no such option" cannot satisfy them).
+
+Review round (Codex P1): `--write-baseline` could truncate a source file. `write_baseline` now resolves the destination and refuses (usage error, exit 2, before any write) a symlink final component, a `.lkml`/`.lookml` target, a directory, or an existing file that is not a prior Strata baseline; the write is temp-file-in-same-dir + `os.replace`. +4 tests (pytest 289); against the pre-fix code 3 of 4 fail (overwrite-a-previous-baseline is a guard that passes on both).
+
+
+## Date: 2026-11-08 — feat/s3-identifiers (shared identifier resolution, spec S3)
+
+Commit: 7c96545
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S3 (D4; findings U4, U5, U7) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the spec (§1, U4/U5/U7, D4, S3), mcp/{tools,server}.py, cli/query.py, validation.py, errors.py.
+Exact Next Steps: twin gate, operator merges. S9 and S11 build on `identifiers.py`. Parallel lanes (S5, S7, #68): merge `origin/main`, hand-resolve handoff/CHANGELOG, regenerate `docs/reference.md`.
+
+### What changed
+
+- New `strata_lookml/identifiers.py`, the one resolver for `mcp/tools.py` and `cli/query.py`: `resolve_table` (exact or unique dot-boundary suffix; ambiguous -> `InvalidInput` listing candidates), `resolve_explore` (`model` optional, `model.explore` accepted), `resolve_field` (`view.field`), `parse_changed` (`kind:name`, `{kind,name}`, `.lkml` paths, bare name = view).
+- `strata_impact` echoes the resolved `physical_table` plus `resolved_from` (the input when it differed, else null). `strata_explore_deps` echoes `model` and `explore`; `model` is optional on the tool and the CLI (`strata query explore EXPLORE [MODEL]`). `strata_query_field`/`strata query field` take `view.field` as one argument. Unknown model -> `NotFound` (explore_deps and view_sources).
+- `validation.ChangedObject.from_value` delegates to `parse_changed`; the CLI's `_file_to_changed` is deleted and `strata query scope` passes its args straight through.
+- Tool descriptions and CLI help updated; `docs/reference.md` regenerated.
+
+### Deviations from the spec
+
+- A bare name in `changed` is now a view (spec: "bare = view"), so the old `invalid_input` for `"bogus"` is gone; `tests/test_error_contract.py` now uses `"view:"` as the malformed example.
+- `strata_explore_deps` ambiguity cannot arise from LookML today: the resolver keys explores by name across models, so two models sharing an explore name collapse to one node. The ambiguity path is implemented and tested against a hand-built graph; the collapse is a separate pre-existing limitation, not fixed here.
+
+### Gates
+
+pytest 300 passed (+23 in `tests/test_identifiers.py`), ruff check + format --check clean, mypy clean. Negative control: `tests/test_identifiers.py` against a detached worktree of origin/main fails 18 of 23 (the 5 passes are the unchanged positional forms and unknown-object errors).
+
+
+## Date: 2026-11-08 — feat/s6-bootstrap (non-interactive, atomic bootstrap, spec S6)
+
+Commit: 226be98
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S6 (D6; findings B2, U10) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the spec (§1, B2/U10, D6, S6), cli/{bootstrap,conductor,mcp,_contract}.py, errors.py, config.py, bootstrap templates, tests/test_cli.py.
+Exact Next Steps: twin gate, operator merges. After S2 (U10 partial: MCP side of fixture env) and S4 land, merge `origin/main`, hand-resolve handoff/CHANGELOG, re-run `python scripts/gen_reference.py`. S7 (after S2+S6) and S9 build on `--yes` and `render_mcp_client_config`.
+
+### What changed
+
+- New `bootstrap/plan.py`: `FileOp` (write/mkdir/skip), `apply_plan` (temp file + `os.replace` per file; on any failure removes files and dirs created this run and restores overwritten bytes, then raises `StrataError`), `render_mcp_client_config(repo, usage, schema, client)` (the one renderer), `report_ops`.
+- `cli/conductor.py`: `plan_conductor_init(target, force)` plain function; `conductor init` plans then applies. `cli/bootstrap.py` no longer uses CliRunner: gather inputs (`_gather_config`) → `plan_bootstrap` → apply. No tty and no `--yes` → `UsageError` (exit 2) before any write; `--dry-run` implies no prompts and prints the plan.
+- Flags: `--yes/-y --bq-project --cost-threshold-gb --set-default-repo/--no-set-default-repo --usage-fixture --schema-fixture --dry-run`. Fixture paths must be existing files (exit 2). Fixture env goes into `.mcp.json` and `.cursor/mcp.json` (U10).
+- `strata mcp config --client claude|cursor [--repo --usage-fixture --schema-fixture]` prints the bootstrap file byte-for-byte. The `mcp.json`/`cursor_mcp.json` templates are deleted (rendered in code).
+- README Quick Start (`--yes`, submodule init for playgrounds), CHANGELOG, regenerated `docs/reference.md`.
+
+### Deviations from the spec
+
+- Rollback also restores files overwritten (`--force`, `.gitignore` append, existing config), not only files created; "created files removed" alone would leave a half-applied `--force` run.
+- `--dry-run` skips prompts (it would be useless on a script otherwise). With `--yes`, existing config keeps its `repo_path` unless `--set-default-repo` is passed; flags still update bq_project/threshold, other keys are preserved (the old prompt path rewrote the file from scratch).
+
+### Gates
+
+pytest 239 passed (+8 in `tests/test_bootstrap.py`), ruff check + format --check clean, mypy clean (CI invocation). Negative controls: old `cli/bootstrap.py` against the new tests fails 7 of 8 (the conductor regression test is a guard that passes on both); disabling the rollback unlink fails both atomicity tests.
+
+Review round (Codex): rollback now finishes even if a restore fails (successful replacements tracked separately, each undo step independent, one StrataError summarising failures); fixture options declare `envvar` + `show_envvar` on bootstrap and `mcp config --client` (also `--repo` there); `resolve_fixture` is the one path normaliser for both commands. Fix commit: d5bf6c2.
+Round 3: rollback also runs on KeyboardInterrupt/BaseException (re-raised as is) and covers an in-flight replace that landed; writes go through symlinks to the resolved target (link untouched, rollback restores target bytes); `--repo` declares `STRATA_REPO_PATH` on `mcp config`, `conductor init/new-slice/status`. Not changed (outside this PR's files): `strata clean --repo`, `generate-schema --repo` still lack the envvar.
+Round 4: rollback is one rule — snapshot each resolved destination (bytes + mode, or absent) before its first write, first snapshot wins, restore anything that differs through the same atomic writer (mode kept). Replaces the created/overwritten/in-flight bookkeeping.
+
+
+## Date: 2026-11-08 — feat/s4-check-gate (`strata check` is a real CI gate, spec S4)
+
+Commit: d86b7ac
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S4 (D1 minus baseline; finding B1) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the spec (§1, B1, D1, S4), cli/check.py, cli/_contract.py, errors.py, pipeline.py, l1/enrich.py, l1/schema.py, l1/types.py, ir/resolver.py, synthesis/verdicts.py, strata-ci.yml, strata-weekly.yml, README CI sections, docs check examples.
+Exact Next Steps: twin gate on the PR, operator merges. Then S5 (`check --baseline` / `--write-baseline`): filter `gate.evaluate_gate`'s `failures` by `id` — every finding already carries a stable id (`dead:…`, `pdt:<view>`, `schema:…`, `resolution:<kind>:<type>:<subject>`, explore node id for verdict violations).
+
+### What changed
+
+- `strata_lookml/gate.py` (new API module): `evaluate_gate(graph, fail_on) -> {passed, failures, counts}` is the one gate decision; `cli/check.py` (argument parsing + output only, per `cli/AGENTS.md`) and `tests/test_scenarios.py` both call it. Codex P1 round 1 moved it out of the CLI layer. Integrity (resolution errors, verdict-evidence violations) always fails; missing repo / no `.lkml` already raise `StrataError` in `pipeline._repo_graph` (S1) and reach exit 1 through `StrataGroup`, with the `{error, code, hint}` envelope on stdout under `--json` (`JsonCommand`), so there is no second exit path. `--fail-on` (default `none`) adds `dead-code`, `unused-pdt`, `zombie-pdt`, `drift`, or `all`. Unknown category → `BadParameter` (exit 2); a category without its fixture → `UsageError` (exit 2), since it would otherwise pass by construction. `counts` has every category, `null` when its fixture was not loaded; failures sorted, JSON `sort_keys`.
+- `tests/test_scenarios.py`: the old in-command assertions, parametrized over fixtures / gcs_analytics / thelook / enterprise_mono, each with the categories it must produce.
+- CI: `strata-ci.yml` check steps renamed "(integrity gate)"; pytest now carries the scenarios. `strata-weekly.yml`: dropped the `gate: true` special case, `strata check` runs on every playground, plus `pytest tests/test_scenarios.py -k <name>`; checkout now uses `submodules: recursive`.
+- Docs: README CI Gate + demo output + CI pipeline section, cli-guide, runbook, testing, CONTRIBUTING, the `strata_workflow` skill; `docs/reference.md` regenerated.
+
+### Found on the way
+
+- The weekly workflow checked out without submodules, so gcs_analytics and thelook were empty dirs there. That is the likely cause of the old comment's "sparse playgrounds don't reliably produce every signal" / "Py3.11 L1 emptiness bug"; locally on 3.14 both produce all their signals. Since S1 an empty dir fails with `no .lkml files`, so the weekly gcs/thelook jobs would have failed at `strata outputs` anyway. Fixed here with `submodules: recursive`; not verified on a 3.11 runner (the PR's CI runs 3.11 with submodules).
+
+### Deviation from the spec
+
+- None in behaviour. `--fail-on X` without X's fixture is a usage error; the spec does not say, and a silent pass was the alternative.
+
+### Gates
+
+pytest 241 passed (231 before; +6 in `tests/test_cli.py`, +4 in `tests/test_scenarios.py`), ruff check + format --check clean, mypy clean, `gen_reference.py --check` clean, dashboard JS check pass, the three CI `strata check` steps pass, `strata validate` 10 passed / 1 warning (handoff hash not reachable before this commit). Against the origin/main check.py all 6 CLI tests fail. Mutations, each failing its own test: resolution-error loop removed, fixture requirement removed, `fail_on` ignored (drift ids + JSON), default `all` (thelook default), lkml check removed in pipeline (empty dir), drift findings dropped (all 4 scenarios).
+
+
+## Date: 2026-11-08 — feat/s2-mcp-envelope (MCP list envelope + agent descriptions, spec S2)
+
+Commit: 315b540
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S2 (D3, D5; findings U1, U2, U10 partial, N6) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the spec (§1, U1/U2/U10/N6, D3, D5, S2), mcp/server.py, mcp/tools.py, l1/enrich.py `analysis_coverage`, tests/test_error_contract.py.
+Exact Next Steps: twin gate on the PR, operator merges. If another wave-B lane lands first, merge `origin/main`, hand-resolve this log + CHANGELOG, re-run `python scripts/gen_reference.py`. S3 (identifier resolution) builds on this; S7 (cache identity) should keep `usage_checked`/`schema_checked` sourced from `analysis_coverage`.
+
+### What changed
+
+- `mcp/tools.py`: `list_envelope` / `l1_list_envelope` (the one `{"items","count"}` shape; L1 variant adds `usage_checked` or `schema_checked` plus a `hint` naming `STRATA_USAGE_FIXTURE` / `STRATA_SCHEMA_FIXTURE` when that check did not run). `strata_usage_summary` gains `usage_checked`, `schema_checked`, `hint` from `analysis_coverage()`; `has_l1` kept, documented deprecated (N6). `strata_find_field` takes `limit` (default 50, max 200, `InvalidInput` outside).
+- `mcp/server.py`: the six list tools return the envelope; `MCPServer(..., instructions=...)`; every parameter is `Annotated[..., Field(description, examples)]`; tool descriptions state input format, failure modes, prerequisites; `find_field` `query` `min_length=2`; `render_chart` states the sandbox and column contract and keeps its destructive annotation. The semantic_layer_audit skill now checks `usage_checked`.
+- The envelope is applied at the MCP seam only; the tool functions still return bare lists, so CLI output (`strata query orphans`, `strata skill`) is unchanged.
+- `docs/reference.md` regenerated; CHANGELOG Unreleased/Changed "Breaking, MCP output shape".
+
+### Deviations from the spec
+
+- D3 says L1 tools add `has_l1` + hint; per the lane brief they add the specific `usage_checked` / `schema_checked` flag instead (`has_l1` only survives on `strata_usage_summary`, deprecated).
+- `strata_render_chart` column contract is documented in its description, not enforced (enforcement is S10).
+
+### Gates
+
+pytest 249 passed (+18 in `tests/test_mcp_envelope.py`), ruff check + format --check clean, mypy clean. Negative control: with `src/` reverted to origin/main all 18 new tests fail, restored they pass. Tests run the real server through an in-process `mcp.Client` (mcp 2.3).
+
+
+## Date: 2026-11-08 — feat/s1-error-contract (one error contract for MCP and CLI, spec S1)
+
+Commit: d324871
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
+Conductor Mode: feature — spec S1 (D2; findings B5, B7, U3, U6, U12) of `ux-agentic-cli-docs-spec-2026-11-08.md`.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, the spec (§1, findings, D2, S1), mcp/tools.py, mcp/server.py, navigate.py, validation.py, pipeline.py, viz/render.py, cli/{main,query,auth,skill,build_ir}.py, the installed mcp 2.3.0 `mcpserver/exceptions.py` + `tools/base.py`.
+Exact Next Steps: twin gate on the PR, operator merges. If S0 (generated reference) lands first, merge `origin/main` and re-run `python scripts/gen_reference.py`. Then wave B (S2 ∥ S4 ∥ S6 ∥ S10) builds on this contract: S2's unknown-skill-lists-names is already done here (the hint lists them); S4's `check` integrity failures should raise `StrataError` rather than add a second exit path.
+
+### What changed
+
+- `src/strata_lookml/errors.py`: `StrataError(ToolError)` (`mcp.server.mcpserver.exceptions.ToolError`, verified in the installed 2.3.0) with `NotFound` (`not_found`) and `InvalidInput` (`invalid_input`); fields `code`/`message`/`hint`; `str()` = `<message> Hint: <hint>`; `to_dict()` = the CLI JSON envelope.
+- Raised from: `mcp/tools.py` (unknown field/explore/table/skill/model, bad orphan/find-field kind, render_chart path guard + YAML/JSON parse), `navigate.py` (no match), `validation.py` (bad `kind:name` / object), `pipeline._repo_graph` (missing repo, no `.lkml`; every pipeline entry point builds through it), `viz/render.py` (symlink guard, spec must be a mapping). `ir/parser.lkml_paths` is now the one .lkml discovery used by both `parse_repo` and the repo check. The duplicate repo check in `cli/build_ir.py` is gone.
+- CLI seam `cli/_contract.py`: `StrataGroup` is the root group class (stderr `Error:`/`Hint:`, exit 1); `JsonCommand` on all `query` subcommands, `build`, `auth status` (stdout envelope; only with `--json` on commands that have that flag). No per-command try/except. `strata-chart` (argparse) has its one seam in `render.main`. `strata skill <unknown>` keeps exit 1, now through the seam.
+- `auth status` without a token: `NotFound` with hint naming `strata auth login`; unsafe permissions → `InvalidInput` (message has the chmod).
+- `pyproject` floor `mcp>=2.3,<3`. README "Error handling" (under CLI). Navigator skill text updated to the new failure shape. `scripts/test_mcp_live.py` catches `StrataError`.
+
+### Deviation from the spec
+
+- D2 has `errors.py` import the SDK's `ToolError`, but importing any `mcp.*` module runs `mcp/__init__`, which pulls httpx; `test_l0_no_network_imports` (pipeline is L0) failed with an eager import. `pipeline.py` therefore imports the error classes at raise time. Every other module imports them at the top. The L0 test is the negative control (eager import → it fails).
+
+### Gates
+
+pytest 229 passed (217 before; +12 in `tests/test_error_contract.py`), ruff check + format --check clean, mypy clean, dashboard JS check pass, the three CI `strata check` scenarios pass, `strata validate` 10 passed. All 12 new tests fail against the pre-change tree (origin/main 5ac4572). Seam mutations, each failing only its own test: StrataError base → Exception (5 MCP cases), StrataGroup catch removed (CLI envelope/hint), `as_json` gate removed (navigate human stdout), lkml check removed (empty repo), repo-dir check removed (`/nonexistent` → not_found), strata-chart catch removed, auth pre-check removed, view_sources model check removed, eager errors import in pipeline (L0 test).
+
+
+## Date: 2026-11-08 — feat/s0-generated-reference (generated CLI/MCP reference + drift check, spec slice S0)
+
+Commit: ac022ce
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view <PR> --json mergeCommit`.
+Conductor Mode: patch — docs/tests/scripts only; no runtime behaviour change.
+Context Budget: low
+Context Loaded: ux-agentic-cli-docs-spec-2026-11-08 (§1, D1/N4/N5, D14, S0), tests/test_docs_consistency.py, mcp/server.py, cli/main.py.
+Exact Next Steps: operator reviews/merges; then S1 (spec) — D10 hides `lint`, which the generator and the N5 hidden-command filter already handle (rerun `python scripts/gen_reference.py` in that PR).
+
+### What changed
+
+- `scripts/gen_reference.py [--check]` writes `docs/reference.md` from the real click root group (every non-hidden command/subcommand: usage, options with envvars/defaults, first docstring paragraph) and the server's real `list_tools()` on an empty graph (name, title, description, parameters, annotations), plus derived counts. Deterministic: sorted, no timestamps, home dir rendered as `~`.
+- `tests/test_docs_consistency.py`: `test_reference_is_current` (committed == generated), `test_readme_counts_match_introspection` (every `N tools` / `N analysis tools` / `N read-only` phrase), and the README CLI-table test now ignores hidden commands (N5). pytest already covers the check, so no separate CI step.
+- `docs/cli-guide.md` summary table and the `mcp/AGENTS.md` signature list replaced with links to the reference (N4 drift removed).
+
+### Gates
+
+ruff check + format --check clean, mypy clean, pytest 219 passed. Negative control: editing the `auth logout` help string without regenerating fails `test_reference_is_current` and `gen_reference.py --check` (exit 1); regenerating passes; mutation reverted.
+
+
+## Date: 2026-11-08 — feat/dashboard-polish (dashboard redesign: graph legibility + polish)
+
+Commit: 630bbee
+  (Implementation commit; the PR squash-merges. After the merge, resolve the landed anchor with `gh pr view <n> --json mergeCommit`.)
+Conductor Mode: feature — dashboard presentation only; no artifact/schema change.
+Context Budget: medium
+Context Loaded: AGENTS.md, outputs/AGENTS.md, conductor/dashboard-north-star.md, handoff-log, dashboard.py, cli/dashboard.py, escaping guardrail + dashboard tests.
+Exact Next Steps: operator approved the preview ("way better"); PR open on the twin gate, operator merges. Follow-ups are listed in the PR body (light theme, graph below the findings, phone card tables, whether the attention filter counts PDTs without build data).
+
+### What changed
+
+- Dependency graph: left-to-right layers (explores, views, PDTs/tables) with layer headers; short labels that fade below readable zoom and always show for the hovered/selected neighborhood; per-kind shapes (explore circle, view pill, PDT diamond, table barrel) and a halo on problem nodes; unconnected nodes laid out in their own row; canvas sized to the tallest layer; hover tooltip with the full name; search (name/model), per-kind toggles, a "Needs attention" filter, zoom-to-selection and reset; clickable upstream/downstream lists and a start-here list of problem nodes in the detail panel. Plain wheel scrolls the page; pinch or Cmd/Ctrl-wheel zooms (touch keeps native pinch).
+- Single source for status colors: `NODE_PALETTE`/`EDGE_PALETTE` in dashboard.py are stamped onto nodes and emitted as `--n-*`/`--e-*` CSS tokens the legend, badges and PDT chart read. Tests now assert against the palette keys plus a distinctness check.
+- New `attention` node flag (Python-side) drives the filter and start-here list. Note: in both fixtures every zombie/unused node is already `orphan`, so the status clause of the flag is belt-and-braces and not independently exercised by fixture data.
+- Page polish: sticky section nav, data-driven headline naming the costliest problem, KPI cards ordered by severity and linking to their sections, sentence-case labels, sortable tables with sticky headers inside scroll containers, PDT ledger sorted by cost with palette-coloured chart, responsive to 390px (iframe-verified; headless Chrome cannot size a window below ~500px).
+- Codex P2 on #65: without usage/schema facts the page claimed "This repo is clean." `l1.enrich.analysis_coverage(graph)` (one source, keyed on each enrichment step's own marker: `dead_code` / `schema_drift`) is embedded as `COVERAGE`; the headline, KPIs and empty states read it and say "not run" instead of clean/0. Headline/KPI wording lives in pure JS functions (`heroCopy`, `kpiCards`) that the test runs in node against real artifacts.
+- Codex round 3 on #65: (a) spec B3/D13 folded in: `strata_usage_summary` serializes one explore population (`ir_explore_count`, `dead_explore_count`, `dead_view_count`, `active_explore_count` = ir − dead, `None` when usage unchecked); the KPI shows it instead of JS subtraction from usage rows (which went negative for unqueried explores). (b) a search/attention change clears a pinned selection; graph highlight state now lives in top-level `newGraphState`/`setGraphFilter`/`graphFilteredSet`/`applyGraphState`, tested in node against the vendored headless Cytoscape.
+- `strata dashboard` serves dashboard.html at `/` (Host check still runs first; artifacts stay at their paths).
+
+### Gates
+
+ruff check + format --check clean, mypy clean, pytest 217 passed (209 before; +2 root-route host tests, +2 palette/attention tests, +2 coverage/not-run tests, +2 explore-population/pinned-filter tests), dashboard JS `node --check` pass. Negative controls: population test fails with the old JS subtraction, with a usage-row population, and pre-fix; pinned-filter test fails without the pin clear and pre-fix; not-run test fails with the clean-headline gate removed, with KPI coverage forced on, and against the pre-fix dashboard; root-route test fails with the rewrite removed; legend-token test fails with a hand-copied hex; attention test fails with the flag removed.
+
+
+## Date: 2026-11-08 — docs/claims-match-code (docs match the code)
+
+Commit: 17fa07b
+  (Implementation commit; the PR squash-merges.)
+Post-merge: resolve the landed anchor with `gh pr view 64 --json mergeCommit`.
+Conductor Mode: patch — docs/help text only, no version bump.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log latest block, cli/mcp.py, cli/generate_schema.py, cli/validate.py, mcp/tools.py, docs/security-hardening.md, docs/enterprise-deployment.md, workflows.
+Exact Next Steps: operator merges after the gate passes; no follow-up work.
+
+### What changed
+
+Four doc claims the code did not back, corrected without behavior change: (1) `strata mcp` help, GOVERNANCE.md and mcp/AGENTS.md said the MCP tools are all read-only; 17 are, `strata_render_chart` writes one HTML file under `~/.strata/output/` or `/tmp/` (path guard in mcp/tools.py). (2) security-hardening.md and enterprise-deployment.md listed Slack/Jira tokens as GitHub secrets; delivery is not implemented (scripts/notify.py) and no workflow references them, so the rows are removed. (3) enterprise-deployment.md called Conductor handoffs the audit trail; now described as a convention (`strata validate` only checks the `Commit:` hash exists). (4) generate-schema and its docs said ADC; the `bq` CLI uses gcloud's own credentials (`gcloud auth login`), per Google's BigQuery auth docs — help, the bq-missing hint, the dry-run hint, the schema script, cli-guide, two skills and README updated.
+
+### Gates
+
+Full pytest 205 passed (submodules initialized); ruff check, ruff format --check, mypy src clean. No test asserted the changed strings.
+
+
+## Date: 2026-11-08 — fix/escaping-callback-scope (scope callback index vars)
+
+Commit: cc9bb22
+  (Implementation commit; the PR squash-merges, post-merge resolve the landed anchor with
+  `gh pr view 63 --json mergeCommit`.)
+Conductor Mode: patch — no version bump.
+Context Budget: low
+Context Loaded: AGENTS.md, conductor/AGENTS.md, handoff-log latest block, tests/test_l1_synthesis_outputs.py.
+Exact Next Steps: operator merges after the gate passes; no follow-up work.
+
+### What changed
+
+Test-only. The escaping guardrail no longer trusts a `forEach/map` callback index block-wide; it is trusted only inside that callback's body (callback body spans, placeholders carry source offsets, `.map` bodies checked with the index added only for that body). Closes #31.
+
+### Gates
+
+New scoped/still-trusted tests; re-adding block-wide trust makes the scoped test fail. ruff check/format, mypy src clean; full pytest 183 passed (submodules initialized).
+
+
+## Date: 2026-11-08 — fix/validate-active-slice (validate Active slice annotation)
+
+Commit: 4db71ea
+  (Implementation commit; the PR squash-merges, post-merge resolve the landed anchor with
+  `gh pr view 62 --json mergeCommit`.)
+Conductor Mode: patch — no version bump.
+Context Budget: low
+Context Loaded: AGENTS.md, conductor/AGENTS.md, handoff-log latest block, cli/validate.py, tests/test_cli.py.
+Exact Next Steps: operator merges after the gate passes; no follow-up work.
+
+### What changed
+
+`get_active_slice_rel` in `cli/validate.py` used the whole remainder of the `Active slice:` line as the path, so index.md's annotation (`path.md (review — PR open; ...)`) failed the check. It now takes the first whitespace-delimited token (backticks stripped); the `none` sentinel and genuine missing-file failure are unchanged. `strata_conductor_status` still returns the full line as status text. Closes #47.
+
+### Gates
+
+New tests in tests/test_cli.py (plain, annotated, backticked, missing-file); with src reverted 3 fail. ruff check/format, mypy src clean; full pytest 185 passed (submodules initialized).
+
+
+## Date: 2026-11-08 — fix/list-orphans-kind (narrow strata_list_orphans kind)
+
+Commit: c17676f
+  (Implementation commit; the PR squash-merges, post-merge resolve the landed anchor with
+  `gh pr view 59 --json mergeCommit`.)
+Conductor Mode: patch — no version bump.
+Context Budget: low
+Context Loaded: AGENTS.md, conductor/AGENTS.md, handoff-log latest block, mcp/tools.py, mcp/server.py, cli/query.py, README.
+Exact Next Steps: operator merges after the gate passes; no follow-up work.
+
+### What changed
+
+`strata_list_orphans(kind=...)` accepted `explore|field` but only view orphans are recorded, so those kinds always returned `[]` (readable as "none exist"). Narrowed to `all|view`; other values raise `ValueError` with an explicit message. MCP tool schema (`Literal`), CLI `--kind` choice, and README table kept consistent. Closes #49.
+
+### Gates
+
+New `test_strata_list_orphans_rejects_unsupported_kind` fails with src reverted (3 failed), passes with the fix. ruff check/format, mypy src clean; full pytest 184 passed (submodules initialized).
+
+
+## Date: 2026-11-08 — fix/chart-output-path (chart output: no fixed /tmp path, no symlink following)
+
+Commit: 4afba41 (initial fix; review-round fixes follow it. The PR squash-merges; post-merge resolve
+  the landed anchor with `gh pr view 61 --json mergeCommit`.)
+Conductor Mode: patch — security hardening, no new tool or layer change.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, viz/render.py, cli/chart.py, mcp/tools.py, l1/looker.py
+  (the #58 O_NOFOLLOW pattern), docs/security-hardening.md.
+Exact Next Steps: operator merges after twins/Codex pass; CHANGELOG Unreleased > Security rides the
+  next tag.
+
+### What changed
+
+- `render_chart(out_path=None)` defaults to a fresh `mkstemp("strata_chart_*.html")`; explicit
+  paths are opened with `O_NOFOLLOW` (`_write_html`). Where `O_NOFOLLOW` is absent, an lstat
+  (`is_symlink`) check refuses a symlink instead.
+- `strata chart` / `strata-chart` `--out` no longer defaults to `/tmp/strata_chart.html`.
+- MCP `strata_render_chart` resolves only the parent dir and refuses a final-component symlink
+  before the root check, so confinement does not depend on `O_NOFOLLOW`.
+- `strata query navigate --chart` goes through `strata_render_chart`, so it is covered.
+
+### Verification
+
+- New tests in `tests/test_security.py` (fresh default, normal write, symlink refused in
+  render_chart + MCP, symlink refused with `O_NOFOLLOW` monkeypatched away). Reverting `src/`
+  makes the behavior tests fail; restored, all pass.
+- Full suite 186 passed (with test submodules initialised), ruff, ruff format, mypy clean.
+
+
+## Date: 2026-11-08 — fix/dashboard-host-check (DNS-rebinding guard on `strata dashboard`)
+
+Commit: e73ccd9 (first implementation commit; review-fix commits follow. The PR squash-merges;
+  resolve the landed anchor with `gh pr view 60 --json mergeCommit`.)
+Conductor Mode: patch — one security fix, no new tool, no layer-boundary change.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log, cli/dashboard.py, docs/security-hardening.md.
+Exact Next Steps: operator merges after the gates pass; the fix rides the next release.
+
+### What changed
+
+- `cli/dashboard.py`: `allowed_hosts(port)` / `make_handler(port)`. The handler answers 403 (no
+  artifact content) unless `Host` is `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>`
+  (case-insensitive); on port 80 the port-less forms are also accepted, since browsers omit the
+  default port. Allowlist only; enforced in `send_head` (GET + HEAD).
+- `tests/test_dashboard_host.py`: loopback forms served; foreign, wrong-port, port-less, empty and
+  missing Host refused; port-less accepted only for port 80.
+- `CHANGELOG.md` (Unreleased > Security), `docs/security-hardening.md` (Network Surface).
+
+### Verification
+
+- Negative control: with the allowlist check disabled, the refusal tests fail (7 of the first 11).
+- Gates (with submodules initialized): pytest, ruff check, ruff format --check, mypy src.
+
+
+## Date: 2026-11-04 — fix/security-0.1.9 (security hardening before the 0.1.9 tag)
+
+Commit: 39be7b8 (the fix commit; the docs commit and any review fixes follow it. The PR squash-merges; post-merge resolve
+  the landed anchor with `gh pr view <this PR> --json mergeCommit`.)
+Conductor Mode: patch — security fixes from a read-only audit at origin/main 9d19e42, plus the
+  docs that describe them. No new MCP tool, no layer-boundary change.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, generate_schema.py + scripts/generate_schema_facts.py,
+  l1/looker.py, cli/auth.py, cli/mcp.py, mcp/server.py + ir/store.py, viz/render.py,
+  mcp/tools.py, cli/dashboard.py, ir/parser.py, SECURITY.md, docs/security-hardening.md,
+  docs/enterprise-deployment.md, README security sections.
+Grounding: Looker OAuth guide https://docs.cloud.google.com/looker/docs/api-cors (auth on the UI
+  host with client_id/state/S256 challenge; JSON POST to /api/token on the API host; redirect
+  URIs matched exactly; registration via Admin or register_oauth_client_app with group_id; no
+  refresh request documented). bq `--parameter` ARRAY syntax and the identifier limitation:
+  https://docs.cloud.google.com/bigquery/docs/parameterized-queries. `--max_rows` default 100 and
+  `--maximum_bytes_billed`: https://docs.cloud.google.com/bigquery/docs/reference/bq-cli-reference.
+Exact Next Steps: operator merges after twins pass -> tag v0.1.9 per the previous handoff (now in
+  handoff-archive.md). First real Looker login is the live validation of the OAuth flow; until
+  then the docs label it "not yet validated against a live instance".
+
+### What changed
+
+- generate-schema: one source for query construction (`build_columns_query`), shared by the CLI
+  and the script; identifier allowlist; table names as `@names` ARRAY parameter; bytes/rows caps.
+- Looker OAuth: new `l1/oauth.py` (PKCE, state, `code_from_callback`, `LoopbackReceiver`);
+  `auth login` loses `--code`, gains `--api-url`, `--client-id` (alias `--client-guid`),
+  `--timeout`; `--no-browser` = paste-on-stdin.
+- Token: `LookerToken.ensure_usable_for` is the single origin+expiry check, run at runner
+  construction and per request; redirects refused via a no-redirect opener; refresh token not
+  stored; atomic 0600 write, 0700 dir; loose perms refused.
+- D-1..D-4 local hardening (cache age, stdout in MCP, .html, 127.0.0.1 bind, symlink skip).
+
+### Design calls (conservative options taken)
+
+- Fixed loopback port 48765, not ephemeral: Looker matches registered redirect URIs exactly.
+  BREAKING for anyone who registered the old 8765 URI; CHANGELOG says so.
+- Refresh token dropped rather than stored unused (no documented refresh grant).
+- Token directory: create missing dirs 0700 and keep `~/.strata` 0700, but never chmod any other
+  existing directory — a custom `--token-path` in a group/other-accessible directory is refused,
+  checked before the browser opens (a code is single-use).
+- `--max_rows` raised to 1,000,000: the bq default of 100 truncated column inventories — a
+  pre-existing correctness bug fixed in passing because the argv was being rebuilt anyway.
+
+### Pre-gate (local Artemis, FIX-FIRST, no blocker) — dispositions
+
+- Fixed: loopback handler socket timeout (idle connection stalled `--timeout`); stray/forged-state
+  callbacks now get 400 and the login keeps waiting; non-ASCII `state` compared as bytes;
+  exclusive bind on Windows (`SO_EXCLUSIVEADDRUSE`, no `SO_REUSEADDR`; POSIX keeps
+  `SO_REUSEADDR` so a retry can rebind during TIME_WAIT — Codex P2 on PR #58); token-dir rule above; origin-binding
+  error names the API URL to pass; `outputs`/`dashboard` map token/API refusals to CLI errors via
+  one helper (`cli/outputs.py:live_looker_graph`); docs' write table completed (build, chart,
+  query navigate, conductor, validate log, clean deletions) and listener wording made exact.
+- Filed as pre-existing (not this PR): dashboard Host-header / DNS-rebinding; `/tmp` chart writes
+  follow symlinks.
+
+### Gates
+
+Final tree (head of this branch; also in the PR body):
+  ruff check src/ tests/ scripts/ -> "All checks passed!"
+  ruff format --check src/ tests/ scripts/ -> "176 files already formatted"
+  mypy src/strata_lookml --ignore-missing-imports -> "Success: no issues found in 88 source files"
+  python -m pytest -> "181 passed" (157 before this branch)
+  python scripts/check_dashboard_js_syntax.py -> "5 generated <script> block(s) passed node --check"
+Negative controls: every security guard reverted one at a time -> its test fails (18/18, plus
+  the POSIX reuse-address and localhost-refusal controls added in review).
+CI round 2 (e701a84): Artemis SHIP (one should_fix: `localhost` redirect vs IPv4-only listener ->
+  fixed, receiver now accepts only 127.0.0.1); Apollo ACCEPT (note: gate lines not visible to it
+  -> now inlined here); Codex P2 (POSIX SO_REUSEADDR) fixed + resolved.
+
+
+## Date: 2026-11-04 — docs/legal-0.1.9 (legal-readiness docs + shipped third-party notices)
+
+Commit: e6da3ab (implementation commit; the PR squash-merges, resolve the landed anchor with
+  `gh pr view 55 --json mergeCommit`.)
+Conductor Mode: patch — docs + packaging metadata only, no src/ Python change, no version bump.
+Context Budget: low
+Context Loaded: AGENTS.md, handoff-log latest block, pyproject.toml, README.md, CONTRIBUTING.md,
+  docs/testing.md, docs/testing-findings.md, docs/runbook.md, src/strata_lookml/assets/js/.
+Context Skipped: slices; src/ Python.
+Stage/DUOS: not used; not required.
+Ledger: not applicable.
+Tag Posture: unchanged — v0.1.9 is tagged only after the security-hardening PR also lands.
+Changes: THIRD_PARTY_LICENSES (repo root + src/strata_lookml/assets/, so it ships in the wheel;
+  `/THIRD_PARTY_LICENSES` added to the sdist include) covering the 7 vendored JS bundles plus
+  graphlib/lodash inside dagre; README non-affiliation disclaimer + AI-assistance line;
+  "synthetic demo fixture" labels on dollar figures (README, docs, skills); fixture provenance
+  (thelook = fork of the archived, unlicensed looker-open-source/thelook, test-only, not shipped);
+  CONTRIBUTING licensing of contributions (Apache-2.0 inbound=outbound, DCO sign-off).
+Exact Next Steps: merge; after the security PR lands, tag v0.1.9 and confirm the built wheel and
+  sdist on PyPI contain THIRD_PARTY_LICENSES. Open follow-up: the Vega bundles' smaller
+  permissive sub-components (d3-*, vega-themes, vega-tooltip, semver) are noted, not enumerated.
+
+### Gates
+
+`python -m build` OK — wheel has strata_lookml/assets/THIRD_PARTY_LICENSES, sdist has both
+copies and no tests/ fixtures; tests/test_docs_consistency.py 5 passed; README fences balanced;
+PR CI (test, pr-analysis, review) green.
+
+
 ## Date: 2026-11-04 — ci/release-mcp-registry-oidc (MCP Registry publish in release.yml)
 
 Commit: eb8ebee (implementation commit; the PR squash-merges, resolve the landed anchor with
@@ -23,6 +1210,7 @@ Exact Next Steps: merge, tag v0.1.9 as already planned, then verify the registry
 ### Gates
 
 actionlint on release.yml clean; YAML parse OK; PR CI (test, pr-analysis, review) green.
+
 
 ## Date: 2026-11-03 — chore/release-0.1.9 (version bump, stacked on #46)
 
@@ -68,6 +1256,7 @@ Release guard, extracted verbatim from release.yml and run locally: `GITHUB_REF_
   exit 1 naming only that field; `packages: []` -> "server.json has no packages entry", exit 1.
 Build: sdist + wheel `strata_lookml-0.1.9`; installed beside `strata==26.0.0`, MCP initialize
   reports serverInfo version 0.1.9, tools/list = 18 (18 titles, 18 annotations, 18 descriptions).
+
 
 ## Date: 2026-11-03 — chore/release-0.1.9-readiness (PR #46, stacked on #45)
 
@@ -129,6 +1318,7 @@ Final tree (after merging the updated #45): ruff check "All checks passed!", ruf
 Wheel re-proof beside `strata==26.0.0`: 0 entries under `strata/`, 166 under `strata_lookml/`; all
   four `--help` exit 0 (`strata-mcp --help` prints usage); MCP stdio tools/list = 18 tools, 18 with
   title, 18 with annotations, 18 with a description.
+
 
 ## Date: 2026-11-03 — refactor/import-strata-lookml (PR #45, import rename strata -> strata_lookml)
 
@@ -196,6 +1386,7 @@ Wheel re-proof: 0 entries under `strata/`, 166 under `strata_lookml/`; installed
   exit 0, MCP stdio initialize + tools/list = 18 tools via strata-mcp, strata-lookml and the mcpb
   shim. Local twins: Apollo PASS, Artemis PASS (two P3s fixed: live starter-prompt template paths,
   this gate block).
+
 
 ## Date: 2026-11-03 — fix/batch-2026-11 (batch of ten correctness fixes)
 
