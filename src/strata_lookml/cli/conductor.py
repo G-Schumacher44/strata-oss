@@ -10,6 +10,7 @@ import click
 
 from strata_lookml.bootstrap.plan import FileOp, apply_plan, plan_template_write, report_ops
 from strata_lookml.conductor_state import read_status
+from strata_lookml.errors import InvalidInput
 
 
 @click.group()
@@ -167,8 +168,10 @@ def conductor_status(repo: str) -> None:
 
     if not conductor_dir.exists():
         raise click.ClickException("No conductor/ directory found. Run: strata conductor init")
-
-    state = read_status(conductor_dir)
+    try:
+        state = read_status(conductor_dir)
+    except InvalidInput as exc:
+        raise click.ClickException(str(exc)) from exc
 
     click.secho("=== Conductor Status ===", bold=True)
 

@@ -6,8 +6,23 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+0.1.9 was prepared on 2026-11-03 but never published to PyPI, so its changes (including the `strata` to `strata_lookml` import rename) ship first in 0.2.0.
+
 ### Security
 
+- `strata conductor status` / MCP `strata_conductor_status` only read `conductor/index.md`,
+  `conductor/handoff-log.md` and the `Active slice:` file when each resolves inside the analysed repo's
+  `conductor/` directory, and both refuse a `conductor/` that is itself a symlink out of the repo. An absolute path, `..` or a symlink could previously make them return text from a file elsewhere on disk
+  (the slice's title and `Status:` line, or up to 20 lines of a handoff).
+- `strata validate` only reads `conductor/index.md`, `conductor/handoff-log.md` and the `Active slice:` file when
+  each resolves inside the project, and reports "points outside the project" otherwise; a symlink loop no longer
+  crashes it. It could previously print
+  checklist lines, a `Commit:` hash or a handoff's age from a file outside the project.
+- The release workflow runs with read-only repository permissions by default (write only for the GitHub Release
+  job), checks out without persisted credentials, pins every action to a commit SHA, and pins `hatchling` and
+  `@anthropic-ai/mcpb`.
 - The workbench server checks `Host` against the loopback allow-list before routing every request, answers only
   GET and HEAD (405 otherwise), serves static files from a fixed allow-list map (never a filesystem path or
   directory), and sends `Content-Security-Policy` (`default-src 'self'; script-src 'self'; style-src 'self'
@@ -311,7 +326,7 @@ All notable changes to `strata-lookml` are documented here. The format follows
   `generate-schema` names the real prerequisite, `gcloud auth login` (the `bq` CLI uses gcloud's
   own credentials, not ADC). No behavior change.
 
-## [0.1.9] - 2026-11-03
+## 0.1.9 - 2026-11-03 (prepared, never published; shipped in 0.2.0)
 
 ### Security
 
@@ -455,8 +470,8 @@ Also:
 - README CI badge and Quick Start point at strata-oss
   ([#17](https://github.com/G-Schumacher44/strata-oss/pull/17)).
 
-[Unreleased]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.9...HEAD
-[0.1.9]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.8...v0.1.9
+[Unreleased]: https://github.com/G-Schumacher44/strata-oss/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/G-Schumacher44/strata-oss/releases/tag/v0.1.6
