@@ -246,6 +246,8 @@ def test_chart_file_is_owner_only_and_carries_a_no_network_csp(tmp_path):
     from strata_lookml.viz.render import render_chart
 
     out = tmp_path / "chart.html"
+    out.write_text("old chart\n")
+    out.chmod(0o644)  # an existing chart from an older release: re-rendering tightens it
     spec = {"mark": "bar", "encoding": {"x": {"field": "region"}, "y": {"field": "revenue"}}}
     render_chart(spec, ROWS, out)
     if os.name == "posix":  # Windows has no owner-only mode bits to check

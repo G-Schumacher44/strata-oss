@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from strata_lookml.errors import InvalidInput, StrataError
+from strata_lookml.safe_paths import write_text_no_follow
 
 
 def _resolve_charts_dir() -> Path:
@@ -72,27 +73,6 @@ _HTML = """\
 """
 
 
-def _write_html(out_path: Path, html: str) -> None:
-    """Write `html` to `out_path`, refusing to follow a symlink at the final component.
-
-    A fixed or guessable path in a shared directory (e.g. /tmp) could be pre-created by another
-    local user as a symlink that redirects this write; O_NOFOLLOW turns that into an error.
-    """
-    # Where O_NOFOLLOW is unavailable (Windows) the lstat check is the only guard (best effort:
-    # it leaves a check-then-open window, but it is no worse than the platform allows).
-    if not hasattr(os, "O_NOFOLLOW") and out_path.is_symlink():
-        raise InvalidInput(f"Refusing to write chart through a symlink: {out_path}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(out_path, flags, 0o600)  # the chart embeds query data: owner-only
-    except OSError as exc:
-        if out_path.is_symlink():
-            raise InvalidInput(f"Refusing to write chart through a symlink: {out_path}") from exc
-        raise
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(html)
-
-
 def _default_out_path() -> Path:
     """A fresh, unpredictable per-invocation path (mkstemp: O_EXCL, mode 0600)."""
     fd, name = tempfile.mkstemp(prefix="strata_chart_", suffix=".html")
@@ -145,7 +125,7 @@ def render_chart(
     else:
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-    _write_html(out_path, html)
+    write_text_no_follow(out_path, html, what="chart", mode=0o600)  # embeds query data
     # stderr, not stdout: render_chart also runs inside the stdio MCP server, where stdout is
     # the JSON-RPC channel.
     print(out_path, file=sys.stderr)

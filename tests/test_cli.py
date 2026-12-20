@@ -391,6 +391,23 @@ def test_clean_removes_only_output_dirs_strata_wrote(tmp_path, monkeypatch):
     assert not (tmp_path / "output").exists()
 
 
+@pytest.mark.parametrize("name", [".strata-output", "pdt_ledger.json"])
+def test_outputs_never_write_through_a_symlink_in_the_out_dir(tmp_path, name):
+    # An existing output dir may hold a symlink to a LookML source: Strata never writes LookML.
+    from strata_lookml.errors import InvalidInput
+    from strata_lookml.outputs.artifacts import write_artifacts
+    from strata_lookml.pipeline import build_graph
+
+    source = tmp_path / "orders.view.lkml"
+    source.write_text("view: orders {}\n", encoding="utf-8")
+    out = tmp_path / "output"
+    out.mkdir()
+    (out / name).symlink_to(source)
+    with pytest.raises(InvalidInput, match="through a symlink"):
+        write_artifacts(build_graph(FIXTURES), out)
+    assert source.read_text(encoding="utf-8") == "view: orders {}\n"
+
+
 def _validate_active_slice(tmp_path, index_line):
     from click.testing import CliRunner
 
