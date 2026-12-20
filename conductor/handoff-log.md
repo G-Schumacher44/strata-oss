@@ -15,6 +15,7 @@ Exact Next Steps: CI + review gate on #98; operator merges (and adds the DCO sig
 ### What changed
 
 - New `.github/dependabot.yml`: `pip` at `/` and `github-actions` at `/`, weekly on Mondays, 5 open PRs max each; minor+patch pip bumps grouped, all action bumps grouped. `mcp` semver-major ignored (pyproject keeps `mcp<3` as policy). `mcpb/` skipped (its only dependency is the exact `strata-lookml` pin the release bumps). Fixture submodules under `tests/lookml/` not tracked. No custom labels, so Dependabot uses its default `dependencies` label.
+- `review-gate.yml` skips PRs opened by `dependabot[bot]` (operator decision 2026-12-20): Dependabot runs can't read the repo's Claude token, and it stays out of an automated path fed by upstream text, so bumps merge on tests plus the operator's merge. A job skipped by its `if:` reports success to the required `review` check.
 - The 0.2.0 release block moved to `handoff-archive.md`.
 
 ### Gates
