@@ -213,22 +213,21 @@ def _resolve_named_objects(
             errors.append({"kind": kind, "type": "extends_cycle", "chain": cycle})
 
     resolved: dict[str, dict[str, Any]] = {}
-    resolving: set[str] = set()
+    resolving: list[str] = []  # the DFS stack, in order, so a cycle hit can name only its members
 
     def resolve_one(name: str) -> dict[str, Any]:
         if name in resolved:
             return copy.deepcopy(resolved[name])
         if name in resolving:
-            errors.append(
-                {"kind": kind, "type": "extends_cycle", "chain": sorted(resolving | {name})}
-            )
+            cycle = resolving[resolving.index(name) :]
+            errors.append({"kind": kind, "type": "extends_cycle", "chain": cycle})
             return _empty_object(name, kind)
         record = definitions.get(name)
         if record is None:
             errors.append({"kind": kind, "type": "missing_extends_target", "name": name})
             return _empty_object(name, kind)
 
-        resolving.add(name)
+        resolving.append(name)
         body: dict[str, Any] = {}
         chain: list[str] = []
         for base in _as_list(record["body"].get("extends")):
@@ -245,7 +244,7 @@ def _resolve_named_objects(
             chain.append(f"+{name}")
             sources.append(refinement["source_file"])
 
-        resolving.remove(name)
+        resolving.pop()
         resolved[name] = {
             "name": name,
             "kind": kind,
@@ -261,7 +260,8 @@ def _resolve_named_objects(
         resolve_one(name)
 
     # nx.simple_cycles and the resolve_one DFS recursion guard both fire for the same cycle,
-    # producing duplicate extends_cycle entries.  Deduplicate by sorted chain before returning.
+    # producing duplicate extends_cycle entries. The guard reports only the stack slice from the
+    # repeated name, so both name the same members; deduplicate by that member set.
     seen_cycle_keys: set[tuple[str, ...]] = set()
     deduped: list[dict[str, Any]] = []
     for e in errors:

@@ -169,3 +169,32 @@ def test_per_part_quoted_table_mints_one_node_for_view_and_pdt(tmp_path):
 def test_sql_upstreams_backtick_quoted_cte_is_not_a_table():
     sql = "WITH `ranked` AS (SELECT id FROM analytics.events) SELECT * FROM `ranked`"
     assert _sql_upstreams(sql) == ["analytics.events"]
+
+
+def test_cycle_reached_through_a_non_member_reports_only_the_members(tmp_path):
+    # aa_child sorts first, so the DFS enters the cycle through it; it is not part of the cycle.
+    (tmp_path / "cycle.view.lkml").write_text(
+        """
+view: aa_child {
+  extends: [b_view]
+  dimension: id { sql: ${TABLE}.id ;; }
+}
+
+view: b_view {
+  extends: [c_view]
+  dimension: id { sql: ${TABLE}.id ;; }
+}
+
+view: c_view {
+  extends: [b_view]
+  dimension: id { sql: ${TABLE}.id ;; }
+}
+""",
+        encoding="utf-8",
+    )
+
+    graph = resolve_graph(build_raw_graph(parse_repo(tmp_path), tmp_path))
+
+    cycle_errors = [e for e in graph.metadata["resolution_errors"] if e["type"] == "extends_cycle"]
+    assert len(cycle_errors) == 1, cycle_errors
+    assert sorted(cycle_errors[0]["chain"]) == ["b_view", "c_view"]
