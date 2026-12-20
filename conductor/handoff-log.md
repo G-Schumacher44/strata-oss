@@ -20,4 +20,4 @@ Exact Next Steps: twin gate on PR #56, then operator review. Follow-up: a build 
 
 ### Gates
 
-pytest 763 passed (761 on main after the merge plus two new tests; the old ghost test was rewritten); ruff check + format --check clean; mypy clean. Negative controls: disabling the connection filter fails both new tests; making `project_pdt_records` a pass-through fails the totals assertions.
+pytest 764 passed (762 on main at d5736b0 plus two new tests; the old ghost test was rewritten); ruff check + format --check clean; mypy clean. Negative controls: disabling the connection filter fails both new tests; making `project_pdt_records` a pass-through fails the totals assertions.
