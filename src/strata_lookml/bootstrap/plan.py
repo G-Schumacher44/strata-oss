@@ -151,6 +151,11 @@ def apply_plan(ops: Sequence[FileOp], root: Path) -> None:
             assert op.content is not None
             # Write through a symlink: the link stays a link, its target gets the content.
             dest = Path(os.path.realpath(op.path))
+            # Re-check the path actually written, not just the plan-time resolution: a link
+            # swapped in after check_containment must not redirect the write (the error path
+            # below rolls back whatever this run already wrote).
+            if op.contain:
+                check_containment([FileOp("write", dest)], root)
             _make_dirs(dest.parent, created_dirs)
             if dest not in backups:  # first write wins: a later op never re-snapshots
                 backups[dest] = (

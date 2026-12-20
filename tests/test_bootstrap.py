@@ -342,3 +342,27 @@ def test_dry_run_also_refuses_a_planted_symlink(repo, home, tmp_path):
     result = invoke("--repo", str(repo), "--dry-run")
     assert result.exit_code == 1
     assert "resolves outside" in result.output
+
+
+def test_symlink_swapped_in_after_the_plan_check_is_refused_and_rolled_back(
+    repo, home, tmp_path, monkeypatch
+):
+    # A link planted between check_containment and the write must not redirect it.
+    outside = tmp_path / "outside.json"
+    real_check = plan_mod.check_containment
+    calls = []
+
+    def check_then_swap(ops, root):
+        real_check(ops, root)
+        calls.append(len(ops))
+        if len(calls) == 1:  # right after the whole-plan check passed
+            (repo / ".mcp.json").symlink_to(outside)
+
+    monkeypatch.setattr(plan_mod, "check_containment", check_then_swap)
+    before = snapshot(repo)
+    result = invoke("--repo", str(repo), "--yes", "--force")
+    assert result.exit_code == 1, result.output
+    assert "resolves outside" in result.output
+    assert not outside.exists()
+    (repo / ".mcp.json").unlink()
+    assert snapshot(repo) == before
