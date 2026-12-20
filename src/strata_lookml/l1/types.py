@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from strata_lookml.ir.types import explore_key
@@ -46,6 +46,10 @@ class PDTBuild:
     last_built_at: str | None
     bytes_processed: int
     estimated_cost_usd: float
+    # Looker connections the builds ran on, sorted; empty when the source reported none.
+    # A Looker instance can host several projects, so this is how a build is placed in
+    # (or ruled out of) this project when its view is not in the resolved graph.
+    connections: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -63,6 +67,20 @@ class DeadCodeEvidence:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+# Ledger status for build facts whose view is not a PDT in this project's resolved graph.
+# Not "ghost": the event log is instance-wide, so such a view may be a PDT deleted from this
+# project or another project's PDT on a shared connection, and the log cannot tell them apart.
+PDT_UNMATCHED = "unmatched"
+
+
+def project_pdt_records(ledger: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ledger rows that belong to this project: every status but `unmatched`.
+
+    The one place that decides which rows count toward the project's PDT totals.
+    """
+    return [r for r in ledger if r.get("status") != PDT_UNMATCHED]
 
 
 @dataclass(frozen=True)

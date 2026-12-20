@@ -425,8 +425,12 @@ class LookerSystemActivityProvider:
                     "last_built_at": None,
                     "bytes_processed": 0,
                     "estimated_cost_usd": 0.0,
+                    "connections": set(),
                 },
             )
+            connection = _first(row, "pdt_event_log.connection", "connection")
+            if connection:
+                current["connections"].add(str(connection))
             bytes_processed = _int(_first(row, "pdt_event_log.bytes_processed", "bytes_processed"))
             current["build_count"] += 1
             current["last_built_at"] = _latest_iso(
@@ -441,6 +445,7 @@ class LookerSystemActivityProvider:
                 last_built_at=data["last_built_at"],
                 bytes_processed=data["bytes_processed"],
                 estimated_cost_usd=round(data["estimated_cost_usd"], 6),
+                connections=sorted(data["connections"]),
             )
             for view, data in sorted(by_view.items())
         ]

@@ -16,6 +16,7 @@ from strata_lookml.l1.enrich import (
     evidence_facts,
     view_consumer_map,
 )
+from strata_lookml.l1.types import project_pdt_records
 from strata_lookml.validation import validation_scope
 
 FIND_FIELD_DEFAULT_LIMIT = 50
@@ -167,7 +168,7 @@ def strata_usage_summary(graph: IRGraph) -> dict[str, Any]:
         # all queries (share = queries / total_queries, 0-1).
         "top_explores": _top_explores(usage, total_queries) if usage_checked else None,
         "dead_code_count": len(dead_code),
-        "pdt_count": len(l1.get("pdt_ledger", [])),
+        "pdt_count": len(project_pdt_records(l1.get("pdt_ledger", []))),
         "unused_pdt_count": sum(
             1 for item in l1.get("pdt_ledger", []) if item.get("status") == "unused"
         ),

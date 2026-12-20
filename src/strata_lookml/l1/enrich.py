@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from strata_lookml.ir.types import IRGraph, explore_key
 from strata_lookml.l1.types import (
+    PDT_UNMATCHED,
     ContentReference,
     DeadCodeEvidence,
     ExploreUsage,
@@ -183,12 +184,22 @@ def _pdt_ledger(
             )
         )
 
-    # Ghost PDTs: build facts exist for a view that is no longer in the resolved
-    # LookML graph. The view may have been deleted from the LookML repo while the
-    # warehouse job keeps rebuilding on schedule, silently accumulating cost.
+    # Unmatched builds: build facts for a view that is not a PDT in this project's graph.
+    # pdt_event_log is instance-wide, so on a Looker instance with several projects most
+    # such rows are other projects' PDTs. A build that ran only on connections no model in
+    # this project declares is ruled out and dropped. The rest (shared connection, or no
+    # connection reported) may be a PDT deleted from this project that keeps rebuilding, or
+    # another project's: the log cannot tell which, so they are labelled "unmatched".
     pdt_names = {pdt.name for pdt in graph.nodes_by_kind("pdt")}
+    project_connections = {node.name for node in graph.nodes_by_kind("connection")}
     for view_name, build in builds_by_view.items():
         if view_name in pdt_names:
+            continue
+        if (
+            build.connections
+            and project_connections
+            and project_connections.isdisjoint(build.connections)
+        ):
             continue
         records.append(
             PDTLedgerRecord(
@@ -198,7 +209,7 @@ def _pdt_ledger(
                 bytes_processed=build.bytes_processed,
                 estimated_cost_usd=build.estimated_cost_usd,
                 used_by_explores=[],
-                status="ghost",
+                status=PDT_UNMATCHED,
                 evidence_ids=[f"pdt_build:{view_name}"],
             )
         )

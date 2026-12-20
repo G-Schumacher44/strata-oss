@@ -6,6 +6,15 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The PDT ledger reports build facts whose view is not a PDT in the analysed project as `unmatched`
+  (they were dropped before). Looker's `pdt_event_log` covers the whole instance, so a build that ran only
+  on connections no model in the project declares is treated as another project's PDT and left out. The
+  rest may be a PDT deleted from the project or another project's PDT on a shared connection, so they are
+  labelled `unmatched` and kept out of the project's PDT totals (workbench overview, MCP
+  `strata_usage_summary.pdt_count`, Slack payload). Build facts now carry the connections they ran on.
+
 ## [0.2.0] - 2026-12-18
 
 0.1.9 was prepared on 2026-11-03 but never published to PyPI, so its changes (including the `strata` to `strata_lookml` import rename) ship first in 0.2.0.
