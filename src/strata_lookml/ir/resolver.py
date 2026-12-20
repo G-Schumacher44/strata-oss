@@ -219,8 +219,13 @@ def _resolve_named_objects(
         if name in resolved:
             return copy.deepcopy(resolved[name])
         if name in resolving:
-            cycle = resolving[resolving.index(name) :]
-            errors.append({"kind": kind, "type": "extends_cycle", "chain": cycle})
+            # nx.simple_cycles already found (and reported) every cycle in the graph before
+            # resolution began, so this DFS hit is always a duplicate of one of those entries.
+            # Only add an error here when nx.simple_cycles found nothing (e.g. it raised an
+            # exception and we fell back to cycles=[]), so callers still get a signal.
+            if not cycles:
+                cycle = resolving[resolving.index(name) :]
+                errors.append({"kind": kind, "type": "extends_cycle", "chain": cycle})
             return _empty_object(name, kind)
         record = definitions.get(name)
         if record is None:
@@ -258,20 +263,7 @@ def _resolve_named_objects(
 
     for name in sorted(definitions if roots is None else roots):
         resolve_one(name)
-
-    # nx.simple_cycles and the resolve_one DFS recursion guard both fire for the same cycle,
-    # producing duplicate extends_cycle entries. The guard reports only the stack slice from the
-    # repeated name, so both name the same members; deduplicate by that member set.
-    seen_cycle_keys: set[tuple[str, ...]] = set()
-    deduped: list[dict[str, Any]] = []
-    for e in errors:
-        if e.get("type") == "extends_cycle":
-            key = tuple(sorted(e.get("chain", [])))
-            if key in seen_cycle_keys:
-                continue
-            seen_cycle_keys.add(key)
-        deduped.append(e)
-    return _ResolvedSet(resolved, deduped)
+    return _ResolvedSet(resolved, errors)
 
 
 def _emit_models(graph: IRGraph, models: list[dict[str, Any]]) -> None:

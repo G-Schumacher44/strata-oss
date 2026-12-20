@@ -198,3 +198,39 @@ view: c_view {
     cycle_errors = [e for e in graph.metadata["resolution_errors"] if e["type"] == "extends_cycle"]
     assert len(cycle_errors) == 1, cycle_errors
     assert sorted(cycle_errors[0]["chain"]) == ["b_view", "c_view"]
+
+
+def test_complete_directed_graph_reports_all_distinct_cycles(tmp_path):
+    # Three views each extending the other two form a complete bidirectional extends graph.
+    # nx.simple_cycles finds 5 elementary circuits on a 3-node complete digraph:
+    #   three 2-node digons (a-b, b-c, a-c) and two distinct 3-node triangles.
+    # The old dedup-by-sorted-membership key collapsed the two triangles into one because
+    # they share the same node set.  The fix suppresses DFS-guard duplicates at the source
+    # (by trusting nx.simple_cycles to be exhaustive) so all 5 cycles are preserved.
+    (tmp_path / "complete.view.lkml").write_text(
+        """
+view: a_view {
+  extends: [b_view, c_view]
+  dimension: id { sql: ${TABLE}.id ;; }
+}
+
+view: b_view {
+  extends: [c_view, a_view]
+  dimension: id { sql: ${TABLE}.id ;; }
+}
+
+view: c_view {
+  extends: [a_view, b_view]
+  dimension: id { sql: ${TABLE}.id ;; }
+}
+""",
+        encoding="utf-8",
+    )
+
+    graph = resolve_graph(build_raw_graph(parse_repo(tmp_path), tmp_path))
+
+    cycle_errors = [e for e in graph.metadata["resolution_errors"] if e["type"] == "extends_cycle"]
+    assert len(cycle_errors) == 5, (
+        f"expected 5 distinct elementary cycles from a complete 3-node digraph, "
+        f"got {len(cycle_errors)}: {cycle_errors}"
+    )
