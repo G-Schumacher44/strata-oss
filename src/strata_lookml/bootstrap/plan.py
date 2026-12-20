@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 from strata_lookml.errors import StrataError
+from strata_lookml.safe_paths import resolves_within
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 
@@ -30,6 +31,8 @@ class FileOp:
     path: Path
     content: str | None = None
     label: str = ""
+    # Must the op land inside the target repo? Only Strata's own config under ~/.strata opts out.
+    contain: bool = True
 
 
 def render_template(name: str, subs: dict[str, str] | None = None) -> str:
@@ -109,14 +112,33 @@ def resolve_fixture(path: str | Path | None) -> Path | None:
     return Path(path).expanduser().resolve() if path else None
 
 
-def apply_plan(ops: Sequence[FileOp]) -> None:
+def check_containment(ops: Sequence[FileOp], root: Path) -> None:
+    """Refuse the whole plan if any contained op would land outside `root` (already resolved).
+
+    The target repo's contents are untrusted: a planted symlink (CLAUDE.md, .mcp.json,
+    .gitignore, conductor/ …), dangling or not, must not turn a bootstrap write into a write
+    elsewhere on disk. A symlink that stays inside the repo is still written through.
+    """
+    for op in ops:
+        if op.action != "skip" and op.contain and not resolves_within(op.path, root):
+            raise StrataError(
+                f"Refusing to write {op.path}: it resolves outside {root}. Nothing was changed.",
+                hint="Remove or fix the symlink, then re-run.",
+            )
+
+
+def apply_plan(ops: Sequence[FileOp], root: Path) -> None:
     """Apply `ops` in order; on any failure undo this run's changes and raise `StrataError`.
+
+    Every op with `contain` set must resolve inside `root`; that is checked for the whole
+    plan before anything is written (`check_containment`).
 
     One rule: before a destination is first touched, its pre-run state (bytes + mode, or
     "absent") is recorded, keyed by its resolved path. Rollback compares each recorded
     destination with that state and puts it back through the same atomic writer if it
     differs. Every step is attempted even if an earlier one fails; failures are summarised.
     """
+    check_containment(ops, root)
     created_dirs: list[Path] = []
     backups: dict[Path, tuple[bytes, int] | None] = {}
     try:

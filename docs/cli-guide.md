@@ -118,7 +118,8 @@ strata mcp run
 strata clean
 strata clean --repo /path/to/your/lookml   # the repo's ~/.strata/cache entry, plus legacy
                                            # strata_ir.db + __pycache__ swept inside the repo;
-                                           # output/ is only ever removed from the cwd
+                                           # output/ is only ever cleaned in the cwd, and only
+                                           # the directories `strata outputs` wrote there
 ```
 
 ---

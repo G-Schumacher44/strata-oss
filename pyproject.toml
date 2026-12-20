@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 [project]
 name = "strata-lookml"
 version = "0.2.0"
-requires-python = ">=3.11"
+requires-python = ">=3.11.4"
 description = "Agentic BI toolkit for Looker and BigQuery — MCP server, LookML governance analysis, and BI engineering skills"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

@@ -30,11 +30,21 @@ def _read_js(filename: str) -> str:
 
 _CHARTS_DIR = _resolve_charts_dir()
 
+# The chart is one self-contained file: the Vega bundles, the spec and the data are inline, so
+# nothing needs the network. The policy keeps it that way: no fetch, frame, form or remote image
+# (a spec or data string cannot make the page load or send anything). Vega compiles its
+# expressions with `Function`, hence 'unsafe-eval'; data:/blob: images serve the PNG export.
+CHART_CSP = (
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; "
+    "img-src data: blob:; base-uri 'none'; form-action 'none'"
+)
+
 _HTML = """\
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="{csp}">
   <title>{title}</title>
   {scripts}
   <style>
@@ -74,7 +84,7 @@ def _write_html(out_path: Path, html: str) -> None:
         raise InvalidInput(f"Refusing to write chart through a symlink: {out_path}")
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(out_path, flags, 0o644)
+        fd = os.open(out_path, flags, 0o600)  # the chart embeds query data: owner-only
     except OSError as exc:
         if out_path.is_symlink():
             raise InvalidInput(f"Refusing to write chart through a symlink: {out_path}") from exc
@@ -128,7 +138,7 @@ def render_chart(
     )
     # `<` as \u003c keeps a "</script>" inside any spec/data string from ending the script block.
     spec_json = json.dumps(spec, indent=2).replace("<", "\\u003c")
-    html = _HTML.format(title=title, scripts=scripts, spec_json=spec_json)
+    html = _HTML.format(title=title, scripts=scripts, spec_json=spec_json, csp=CHART_CSP)
 
     if out_path is None:
         out_path = _default_out_path()

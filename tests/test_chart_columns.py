@@ -236,3 +236,24 @@ def test_override_of_a_dotted_column_name_is_a_literal_key(tmp_path):
     missing = _cli("chart", "line", str(data), "--x", "orders.nope", "--y", "orders.revenue")
     assert missing.returncode == 1
     assert "orders.nope" in missing.stderr
+
+
+def test_chart_file_is_owner_only_and_carries_a_no_network_csp(tmp_path):
+    # The chart embeds query rows: owner-only on creation. Its CSP keeps the self-contained page
+    # from loading or sending anything (Vega needs inline script and `Function`, nothing else).
+    import re
+
+    from strata_lookml.viz.render import render_chart
+
+    out = tmp_path / "chart.html"
+    spec = {"mark": "bar", "encoding": {"x": {"field": "region"}, "y": {"field": "revenue"}}}
+    render_chart(spec, ROWS, out)
+    if os.name == "posix":  # Windows has no owner-only mode bits to check
+        assert out.stat().st_mode & 0o777 == 0o600
+    html = out.read_text(encoding="utf-8")
+    (csp,) = re.findall(r'http-equiv="Content-Security-Policy" content="([^"]+)"', html)
+    directives = dict(d.strip().split(" ", 1) for d in csp.split(";"))
+    assert directives["default-src"] == "'none'"
+    assert "connect-src" not in directives  # falls back to default-src 'none'
+    assert not re.search(r"https?:", csp)
+    assert "<script src=" not in html and "<link " not in html  # nothing for the CSP to block

@@ -1,4 +1,7 @@
-"""The one guard for files Strata replaces at a user-named path (baseline, IR cache).
+"""The guards for where Strata reads and writes files.
+
+`resolves_within` is the one containment test for paths that come from an analysed repo.
+`check_write_destination` guards files Strata replaces at a user-named path (baseline, IR cache).
 
 Strata is read-only toward LookML. A write destination that is a symlink, a LookML source
 file, a directory, or an existing file Strata did not write is refused before anything is
@@ -11,6 +14,22 @@ from collections.abc import Callable
 from pathlib import Path
 
 LOOKML_SUFFIXES = frozenset({".lkml", ".lookml"})
+
+
+def resolves_within(path: Path, root: Path) -> bool:
+    """True only if `path`, with every symlink followed, lands inside `root` (already resolved).
+
+    A dangling symlink is followed to where it points. Anything that cannot be resolved is
+    outside: a symlink loop (RuntimeError on 3.11/3.12; 3.13 returns the path with the loop
+    left in it, so any symlink still in the result counts) or an embedded NUL (ValueError).
+    """
+    try:
+        resolved = path.resolve()
+        if any(p.is_symlink() for p in (resolved, *resolved.parents)):
+            return False
+        return resolved.is_relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def check_write_destination(path: Path, *, what: str, is_ours: Callable[[Path], bool]) -> Path:

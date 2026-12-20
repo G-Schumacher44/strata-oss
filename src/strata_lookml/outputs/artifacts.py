@@ -9,6 +9,10 @@ from typing import Any
 from strata_lookml.ir.types import IRGraph
 from strata_lookml.mcp.tools import strata_impact, strata_usage_summary, strata_validation_scope
 
+# Written into every directory `write_artifacts` fills. `strata clean` removes a directory under
+# ./output only when it carries this marker, so it never deletes an output/ that Strata did not write.
+OUTPUT_MARKER = ".strata-output"
+
 
 def build_artifacts(graph: IRGraph) -> dict[str, Any]:
     l1 = graph.metadata.get("l1", {})
@@ -38,6 +42,9 @@ def build_artifacts(graph: IRGraph) -> dict[str, Any]:
 def write_artifacts(graph: IRGraph, output_dir: str | Path) -> dict[str, str]:
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
+    (out / OUTPUT_MARKER).write_text(
+        "Written by `strata outputs`; `strata clean` removes this directory.\n", encoding="utf-8"
+    )
     artifacts = build_artifacts(graph)
     written: dict[str, str] = {}
     for name, payload in artifacts.items():
