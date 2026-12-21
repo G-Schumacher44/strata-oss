@@ -599,11 +599,13 @@ def test_page_takes_the_title_and_main_and_refuses_a_bare_error(
 # Measured 2026-11-08 (recorded in the README): large 14.8 MB, very large 35.7 MB; render time
 # on an M4 Mac mini 2.8 s / 16.1 s, on the CI runner (ubuntu-latest, Python 3.11) very large
 # 48.3 s, about 3x the mini, so large there is about 8.3 s. Bytes are deterministic and capped
-# at 1.5x. Time is capped at 1.5x the slowest machine that runs the suite (CI): a page-count
-# or per-page regression of the kind that took 20 copies to 325 s still fails by far.
+# at 1.5x. On 2026-12-20 the same runners took 12.6 s / 88.5 s with no code change (issue #102),
+# so CI speed varies by about 2x day to day. Time is capped at about 3x the 2026-11-08 CI
+# timings, about 1.7x the slow day: a page-count or per-page regression of the kind that took
+# 20 copies to 325 s still fails by far, and runner noise alone does not.
 SCALES = {
-    "large": (20, 22_200_000, 12.5),
-    "very large": (50, 53_600_000, 72.0),
+    "large": (20, 22_200_000, 25.0),
+    "very large": (50, 53_600_000, 150.0),
 }
 
 

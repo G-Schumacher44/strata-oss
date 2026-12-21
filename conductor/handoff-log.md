@@ -2,22 +2,19 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-20 — bughunt/ghost-pdt-detection (PR #56: unmatched PDT builds scoped to the project)
+## Date: 2026-12-21 — fix/export-time-cap-102 (issue #102: export render-time cap flaky on CI)
 
-Commit: 3e7250c
-  (Latest implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — L1 enrichment fix plus its consumers.
+Commit: (this commit; the PR squash-merges)
+Conductor Mode: Patch — one test constant plus its comment.
 Context Budget: low
-Context Loaded: AGENTS.md, handoff-log, l1/{looker,replay,fixtures,enrich,types}.py, every `pdt_ledger` consumer (gate.py, outputs/{artifacts,notifications}.py, mcp/tools.py, workbench/{overview,graph,detail}.py, synthesis/slices.py).
-Exact Next Steps: twin gate on PR #56, then operator review. Follow-up: a build whose view name matches one of this project's PDTs is still credited to it even when it ran on another project's connection (builds are keyed by view name only).
+Context Loaded: AGENTS.md, handoff-log, tests/test_workbench_export.py, issue #102.
+Exact Next Steps: CI on the PR, then operator review. Closing #102 waits on the merge.
 
 ### What changed
 
-- Branch brought up to date with main (merge, no rebase).
-- `PDTBuild.connections`: the Looker provider (`pdt_event_log.connection`, already requested) and replay rows (`connection`) record the connections each view's builds ran on; fixture facts may carry it.
-- `_pdt_ledger`: build facts for a view that is not a PDT in the graph are dropped when every connection they ran on is absent from the project's `connection` nodes; the rest get status `unmatched` (was `ghost`). The event log has no field this provider requests that names the LookML project or model, so a shared connection cannot be resolved; `unmatched` says only what the data supports.
-- `project_pdt_records` (l1/types.py) is the one filter that keeps `unmatched` rows out of project totals; consumers: workbench overview PDT spend, MCP `strata_usage_summary.pdt_count`, Slack payload cost. gate.py, the cleanup roadmap in outputs/artifacts.py and workbench/graph.py already select by status or by PDT node, so they never saw these rows.
+- `test_export_size_and_render_time_at_scale` time caps: large 12.5 s → 25 s, very large 72 s → 150 s (about 3x the 2026-11-08 CI timings; 2026-12-20 runs took 12.6 s / 88.5 s with no code change). Byte caps unchanged. A regression like the old 20 copies → 325 s still fails by far.
 
 ### Gates
 
-pytest 764 passed (762 on main at d5736b0 plus two new tests; the old ghost test was rewritten); ruff check + format --check clean; mypy clean. Negative controls: disabling the connection filter fails both new tests; making `project_pdt_records` a pass-through fails the totals assertions.
+`pytest tests/test_workbench_export.py -k scale` 2 passed (cloud sandbox, Python 3.11, 109 s for both); ruff check + format --check clean.
+
