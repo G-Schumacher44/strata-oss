@@ -24,22 +24,27 @@ jobs:
 
       - name: Get changed files
         id: changed
+        # File names come from the PR, so they never pass through `${{ }}` into a script: the
+        # list is written NUL-delimited to a file and read back into a bash array.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # Get all .lkml files first, then fill the quota with other changed files
           # to ensure LookML analysis isn't displaced by documentation or other changes.
-          BASE="${{ github.event.pull_request.base.sha }}"
-          LKML=$(git diff --name-only "$BASE" HEAD -- '*.lkml' | head -100)
-          ALL=$(git diff --name-only "$BASE" HEAD | head -200)
-          FILES=$(echo -e "$LKML\n$ALL" | sort -u | head -200 | tr '\n' ' ')
-          echo "files=$FILES" >> "$GITHUB_OUTPUT"
-          echo "count=$(echo "$FILES" | wc -w)" >> "$GITHUB_OUTPUT"
+          {
+            git diff -z --name-only "$BASE_SHA" HEAD -- '*.lkml' | head -z -n 100
+            git diff -z --name-only "$BASE_SHA" HEAD | head -z -n 200
+          } | sort -zu | head -z -n 200 > "$RUNNER_TEMP/changed-files"
+          echo "count=$(tr -cd '\0' < "$RUNNER_TEMP/changed-files" | wc -c)" >> "$GITHUB_OUTPUT"
 
       - name: Run Strata PR analysis
-        if: steps.changed.outputs.count != '0' && steps.changed.outputs.files != ''
+        if: steps.changed.outputs.count != '0'
         run: |
+          mapfile -d '' -t FILES < "$RUNNER_TEMP/changed-files"
           python scripts/pr_comment.py \
             --repo . \
-            --changed ${{ steps.changed.outputs.files }} \
-            --pr "${{ github.event.pull_request.number }}"
+            --changed "${FILES[@]}" \
+            --pr "$PR_NUMBER"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}

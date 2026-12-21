@@ -353,6 +353,61 @@ def test_clean_repo_never_deletes_output_inside_the_lookml_repo(tmp_path, monkey
     assert not (cwd / "output").exists()
 
 
+def test_clean_removes_only_output_dirs_strata_wrote(tmp_path, monkeypatch):
+    # `strata clean` used to rmtree ./output whole. It now removes only directories that
+    # `strata outputs` marked, never unmarked files, and never follows a symlink.
+    from click.testing import CliRunner
+
+    from strata_lookml.cli.main import strata_cli
+    from strata_lookml.outputs.artifacts import OUTPUT_MARKER, write_artifacts
+    from strata_lookml.pipeline import build_graph
+
+    monkeypatch.chdir(tmp_path)
+    graph = build_graph(FIXTURES)
+    write_artifacts(graph, "output/proj")
+    assert (tmp_path / "output" / "proj" / OUTPUT_MARKER).is_file()
+    (tmp_path / "output" / "mine").mkdir()
+    (tmp_path / "output" / "notes.txt").write_text("user data", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / OUTPUT_MARKER).write_text("", encoding="utf-8")
+    (tmp_path / "output" / "linked").symlink_to(elsewhere)
+
+    result = CliRunner().invoke(strata_cli, ["clean", "--repo", str(tmp_path / "repo")])
+    assert result.exit_code == 0, result.output
+    assert sorted(p.name for p in (tmp_path / "output").iterdir()) == [
+        "linked",
+        "mine",
+        "notes.txt",
+    ]
+    assert (elsewhere / OUTPUT_MARKER).exists()
+
+    # Once only Strata's directories are left, output/ itself goes too.
+    for leftover in ("mine", "notes.txt", "linked"):
+        path = tmp_path / "output" / leftover
+        path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+    write_artifacts(graph, "output/proj")
+    assert CliRunner().invoke(strata_cli, ["clean"]).exit_code == 0
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("name", [".strata-output", "pdt_ledger.json"])
+def test_outputs_never_write_through_a_symlink_in_the_out_dir(tmp_path, name):
+    # An existing output dir may hold a symlink to a LookML source: Strata never writes LookML.
+    from strata_lookml.errors import InvalidInput
+    from strata_lookml.outputs.artifacts import write_artifacts
+    from strata_lookml.pipeline import build_graph
+
+    source = tmp_path / "orders.view.lkml"
+    source.write_text("view: orders {}\n", encoding="utf-8")
+    out = tmp_path / "output"
+    out.mkdir()
+    (out / name).symlink_to(source)
+    with pytest.raises(InvalidInput, match="through a symlink"):
+        write_artifacts(build_graph(FIXTURES), out)
+    assert source.read_text(encoding="utf-8") == "view: orders {}\n"
+
+
 def _validate_active_slice(tmp_path, index_line):
     from click.testing import CliRunner
 
@@ -690,7 +745,7 @@ def test_conductor_state_active_slice_null_on_bootstrap_template(tmp_path):
     from strata_lookml.cli.conductor import plan_conductor_init
     from strata_lookml.conductor_state import read_status
 
-    apply_plan(plan_conductor_init(tmp_path))
+    apply_plan(plan_conductor_init(tmp_path), tmp_path.resolve())
     assert read_status(tmp_path / "conductor")["active_slice"] is None
 
 

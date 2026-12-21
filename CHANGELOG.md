@@ -6,6 +6,29 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- `strata bootstrap` and `strata conductor init` refuse to run when any destination in the target repo
+  resolves outside it (a planted or dangling symlink such as `CLAUDE.md`, `AGENTS.md`, `.mcp.json`,
+  `.cursor/mcp.json`, `.gitignore` or `conductor/`, or a symlink loop). The check covers the whole plan
+  before anything is written, `--dry-run` included. Before, a write followed the link wherever it pointed.
+  `~/.strata/config.json` is Strata's own file and may still be a symlink.
+- Chart HTML files are owner-only (0600, was 0644; an existing file at `--out` is tightened too) and carry a Content-Security-Policy that allows
+  no network requests. The chart still renders: Vega's inline scripts and expression compiler are allowed.
+- Every git command Strata runs for run provenance and `strata diff` sets `core.fsmonitor=false`, so an
+  analysed repo's `.git/config` cannot make `git status` run a program.
+- The `strata-pr` workflow no longer places changed file names into a shell script through `${{ }}`. The
+  names travel through a NUL-delimited file into a bash array, and the PR number and base SHA travel through
+  `env:`. The weekly workflow drops an unused `id-token: write` permission.
+
+### Changed
+
+- `strata clean` no longer deletes `./output/` wholesale. It removes the directories `strata outputs` wrote
+  (each now holds a `.strata-output` marker), then `./output/` if that leaves it empty. Other files there
+  are left alone. `strata outputs` refuses to write its marker or an artifact through a symlink in the output
+  directory.
+- Requires Python 3.11.4 or later (`tarfile` extraction filters, used by `strata diff`, arrived in 3.11.4).
+
 ## [0.2.0] - 2026-12-18
 
 0.1.9 was prepared on 2026-11-03 but never published to PyPI, so its changes (including the `strata` to `strata_lookml` import rename) ship first in 0.2.0.

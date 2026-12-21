@@ -65,7 +65,7 @@ def conductor_init(repo: str, force: bool) -> None:
     """Set up the conductor/ directory with modes, templates, and handoff log."""
     target = Path(repo).expanduser().resolve()
     ops = plan_conductor_init(target, force)
-    apply_plan(ops)
+    apply_plan(ops, target)
     report_ops(ops)
 
     click.secho(f"\nconductor/ initialised in {target}", fg="green")

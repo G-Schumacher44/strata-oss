@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import click
 
 from strata_lookml.cli._contract import StrataGroup
@@ -40,24 +42,19 @@ def strata_cli() -> None:
 def clean(repo: str | None) -> None:
     """Remove generated artifacts.
 
-    Deletes: output/ in the cwd (where `strata dashboard` writes by default); the repo's IR
-    cache entry under ~/.strata/cache/ (--repo, else the cwd); and, under that repo, legacy
-    strata_ir.db cache files (earlier releases wrote the cache there) and __pycache__ dirs. A cache at
-    STRATA_CACHE_PATH / --cache is yours and is not touched. A repo's own output/ is never
-    touched — Strata does not write there and cannot prove it owns it.
+    Deletes: under output/ in the cwd, each directory `strata outputs` wrote (output/ itself or
+    a directory directly inside it, marked with a .strata-output file), then output/ if that
+    leaves it empty; the repo's IR cache entry under ~/.strata/cache/ (--repo, else the cwd); and,
+    under that repo, legacy strata_ir.db cache files (earlier releases wrote the cache there) and
+    __pycache__ dirs. A cache at STRATA_CACHE_PATH / --cache is yours and is not touched. Unmarked
+    files under output/, and a repo's own output/, are never touched.
     Safe to run at any time — re-run `strata outputs` or `strata build` to regenerate.
     """
     import shutil
-    from pathlib import Path
 
     from strata_lookml.config import LEGACY_CACHE_NAME, default_cache_path
 
-    removed = []
-
-    out_dir = Path("output")
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-        removed.append("output/")
+    removed = _clean_output_dir(Path("output"))
 
     search_root = Path(repo).expanduser().resolve() if repo else Path.cwd()
     cache_entry = default_cache_path(search_root)
@@ -77,6 +74,36 @@ def clean(repo: str | None) -> None:
         click.echo("Removed: " + ", ".join(removed))
     else:
         click.echo("Nothing to clean.")
+
+
+def _clean_output_dir(out_dir: Path) -> list[str]:
+    """Remove what Strata owns under `out_dir`: directories carrying `OUTPUT_MARKER`.
+
+    Owned = `out_dir` itself, or a directory directly inside it, holding the marker
+    `write_artifacts` writes. Symlinks are never followed or removed. `out_dir` goes only if
+    that leaves it empty.
+    """
+    import shutil
+
+    from strata_lookml.outputs.artifacts import OUTPUT_MARKER
+
+    def owned(d: Path) -> bool:
+        return d.is_dir() and not d.is_symlink() and (d / OUTPUT_MARKER).is_file()
+
+    if not out_dir.is_dir() or out_dir.is_symlink():
+        return []
+    if owned(out_dir):
+        shutil.rmtree(out_dir)
+        return [f"{out_dir}/"]
+    removed = []
+    for child in sorted(out_dir.iterdir()):
+        if owned(child):
+            shutil.rmtree(child)
+            removed.append(f"{out_dir}/{child.name}/")
+    if not any(out_dir.iterdir()):
+        out_dir.rmdir()
+        removed.append(f"{out_dir}/")
+    return removed
 
 
 strata_cli.add_command(mcp)

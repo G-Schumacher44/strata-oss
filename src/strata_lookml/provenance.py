@@ -18,7 +18,9 @@ from typing import Any
 _GIT_TIMEOUT = 30
 # `git status` refreshes and rewrites .git/index when file stat info changed (a touched mtime);
 # optional locks off makes every call here a pure read. Set as both flag and env, belt and braces.
-_GIT_PREFIX = ["git", "--no-optional-locks"]
+# The analysed repo's .git/config is not ours: `core.fsmonitor` naming a program would make
+# `git status` run it, so it is forced off for every call.
+_GIT_PREFIX = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false"]
 
 
 def _git_env() -> dict[str, str]:

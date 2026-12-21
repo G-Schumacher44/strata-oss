@@ -17,6 +17,7 @@ import click
 from strata_lookml.bootstrap.plan import (
     FileOp,
     apply_plan,
+    check_containment,
     plan_template_write,
     render_mcp_client_config,
     render_template,
@@ -125,17 +126,19 @@ def bootstrap(
                 config_path,
                 json.dumps(new_config, indent=2),
                 label=f"wrote: {config_path}",
+                contain=False,  # Strata's own config in the user's home, not repo content
             )
         )
 
     click.secho(f"Bootstrapping Strata governance into: {target}", bold=True)
     click.echo("")
     if dry_run:
+        check_containment(ops, target)
         report_ops(ops, dry_run=True)
         click.echo("")
         click.echo("Dry run: nothing written.")
         return
-    apply_plan(ops)
+    apply_plan(ops, target)
     report_ops(ops)
 
     click.echo("")

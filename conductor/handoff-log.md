@@ -2,23 +2,26 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-19 — chore/dependabot-config (weekly Dependabot for pip and GitHub Actions)
+## Date: 2026-12-20 — fix/low-audit-findings (five low findings deferred from the 0.2.0 audit)
 
-Commit: 75242fa
+Commit: e382b5e
   (Latest implementation commit; the PR squash-merges.)
-Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
-Conductor Mode: patch — CI config only, no code change.
-Context Budget: low
-Context Loaded: AGENTS.md, handoff-log, pyproject.toml, mcpb/pyproject.toml, .gitmodules, .github/workflows (action pins), repo labels.
-Exact Next Steps: CI + review gate on #98; operator merges (and adds the DCO sign-off CONTRIBUTING asks for, if wanted). After merge, Dependabot's first run opens grouped pip and actions PRs on Mondays.
+Conductor Mode: Patch — five independent hardening fixes, one PR.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, bootstrap/plan.py, cli/{bootstrap,conductor,main,validate}.py, conductor_state.py, safe_paths.py, viz/render.py (+ the inline Vega bundles), provenance.py, outputs/artifacts.py, .github/workflows/{strata-pr,strata-weekly}.yml, docs/security-hardening.md.
+Exact Next Steps: twin gate on the PR, then operator review. Follow-up filed: #101 (validate's git calls bypass the hardened prefix). PR #56 also rewrites this handoff block; whichever lands second resolves the handoff-log/archive conflict.
 
 ### What changed
 
-- New `.github/dependabot.yml`: `pip` at `/` and `github-actions` at `/`, weekly on Mondays, 5 open PRs max each; minor+patch pip bumps grouped, all action bumps grouped. `mcp` semver-major ignored (pyproject keeps `mcp<3` as policy). `mcpb/` skipped (its only dependency is the exact `strata-lookml` pin the release bumps). Fixture submodules under `tests/lookml/` not tracked. No custom labels, so Dependabot uses its default `dependencies` label.
-- `review-gate.yml` skips PRs opened by `dependabot[bot]` (operator decision 2026-12-20): Dependabot runs can't read the repo's Claude token, and it stays out of an automated path fed by upstream text, so bumps merge on tests plus the operator's merge. A job skipped by its `if:` reports success to the required `review` check.
-- The 0.2.0 release block moved to `handoff-archive.md`.
+- (a) `apply_plan(ops, root)` refuses the whole plan before any write when a contained op resolves outside the target repo (`check_containment`; `--dry-run` runs it too). `FileOp.contain=False` only on `~/.strata/config.json`. One containment test, `safe_paths.resolves_within`, now also backs `conductor_state._contained_file` and `validate`'s `inside()`. It treats a symlink loop as outside on every version: 3.13 `resolve()` no longer raises on a loop, so any symlink left in the result counts.
+- (b) Chart files open with mode 0600. `CHART_CSP` meta: `default-src 'none'`, inline script + `'unsafe-eval'` (Vega compiles expressions with `Function`), inline style, `img-src data: blob:`. Checked in headless Chrome: the chart renders with a `calculate` transform under the policy, and the same page without `'unsafe-eval'` renders no marks (so the meta is enforced).
+- (c) `_GIT_PREFIX` adds `-c core.fsmonitor=false`.
+- (d) strata-pr.yml: changed files go `git diff -z` → NUL file in `$RUNNER_TEMP` → `mapfile -d ''` array. Base SHA and PR number go through `env:`. strata-weekly.yml: `id-token: write` removed (no OIDC step in the workflow).
+- (e) `write_artifacts` writes `.strata-output`. `strata clean` removes `./output` when it is marked, or else its marked child directories (never symlinks), then `./output` if empty. `requires-python >=3.11.4` in both pyprojects and the mcpb manifest.
+
+- PR review round 1 (CI Artemis + Codex): `safe_paths.write_text_no_follow` is now the one O_NOFOLLOW writer. The chart (`mode=0o600`, applied with fchmod, so an existing 0644 chart is tightened too) and `write_artifacts` (the marker and every JSON artifact; before this, the JSON writes followed symlinks) both use it.
+- PR review round 2 (CI Artemis): `apply_plan` re-checks containment on the resolved path of each write just before writing, so a symlink swapped in after the plan check is refused and the run rolls back. The remaining window is between that realpath and the `os.replace`, in parent directories only (`os.replace` onto a final-component link replaces the link). Closing it fully would need openat-style traversal, which is out of proportion for a local CLI.
 
 ### Gates
 
-`.github/dependabot.yml` parses as YAML (safe_load). No code or test change.
-Open (operator): handoff convention (#48) and Commit-anchor convention (#23); #57/#96 Bug Hunt findings wait on draft PRs #56/#95.
+pytest 782 passed (762 on main at d5736b0; +20: 15 bootstrap containment incl. a symlink swapped in after the plan check, 1 fsmonitor, 1 chart mode/CSP, 1 clean ownership, 2 outputs-no-symlink); ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean. Touched suites (bootstrap, cli, diff) also pass on Python 3.11.14. Negative controls: disabling `check_containment` fails 14 tests; reverting to 0o644 fails the chart test; dropping the fsmonitor flag fails its test (that test has its own positive control, which shows a plain `git status` runs the hook); treating every output/ child as owned fails the clean test. The workflow change is only exercised by this PR's own strata-pr run.

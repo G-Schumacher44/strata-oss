@@ -305,3 +305,64 @@ def test_restore_keeps_mode_and_uses_atomic_replace(repo, home, monkeypatch):
     assert result.exit_code == 1
     assert agents.read_text() == "original\n"
     assert agents.stat().st_mode & 0o777 == 0o444
+
+
+@pytest.mark.parametrize(
+    "rel", ["CLAUDE.md", "AGENTS.md", ".mcp.json", ".cursor/mcp.json", ".gitignore", "conductor"]
+)
+@pytest.mark.parametrize("dangling", [True, False])
+def test_planted_symlink_out_of_the_repo_is_refused(repo, home, tmp_path, rel, dangling):
+    # The target repo is untrusted: a symlink it carries, dangling or not, must not turn a
+    # bootstrap write into a write elsewhere on disk.
+    outside = tmp_path / "outside" / rel.replace("/", "_")
+    outside.parent.mkdir(exist_ok=True)
+    if not dangling:
+        outside.mkdir() if rel == "conductor" else outside.write_text("theirs\n")
+    link = repo / rel
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(outside)
+    before = snapshot(repo, home, outside.parent)
+    result = invoke("--repo", str(repo), "--yes", "--force")
+    assert result.exit_code == 1, result.output
+    assert "resolves outside" in result.output
+    assert snapshot(repo, home, outside.parent) == before
+    assert outside.exists() is not dangling
+
+
+def test_symlink_loop_is_refused_not_a_crash(repo, home):
+    (repo / "CLAUDE.md").symlink_to("CLAUDE.md")
+    result = invoke("--repo", str(repo), "--yes", "--force")
+    assert result.exit_code == 1, result.output
+    assert "resolves outside" in result.output
+    assert not isinstance(result.exception, (RuntimeError, OSError))
+
+
+def test_dry_run_also_refuses_a_planted_symlink(repo, home, tmp_path):
+    (repo / ".mcp.json").symlink_to(tmp_path / "elsewhere.json")
+    result = invoke("--repo", str(repo), "--dry-run")
+    assert result.exit_code == 1
+    assert "resolves outside" in result.output
+
+
+def test_symlink_swapped_in_after_the_plan_check_is_refused_and_rolled_back(
+    repo, home, tmp_path, monkeypatch
+):
+    # A link planted between check_containment and the write must not redirect it.
+    outside = tmp_path / "outside.json"
+    real_check = plan_mod.check_containment
+    calls = []
+
+    def check_then_swap(ops, root):
+        real_check(ops, root)
+        calls.append(len(ops))
+        if len(calls) == 1:  # right after the whole-plan check passed
+            (repo / ".mcp.json").symlink_to(outside)
+
+    monkeypatch.setattr(plan_mod, "check_containment", check_then_swap)
+    before = snapshot(repo)
+    result = invoke("--repo", str(repo), "--yes", "--force")
+    assert result.exit_code == 1, result.output
+    assert "resolves outside" in result.output
+    assert not outside.exists()
+    (repo / ".mcp.json").unlink()
+    assert snapshot(repo) == before
