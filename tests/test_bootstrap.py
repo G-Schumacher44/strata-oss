@@ -165,6 +165,7 @@ def test_conductor_init_still_works_and_is_idempotent(repo, home):
     assert os.listdir(repo / "conductor" / "templates")
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")
 def test_rollback_finishes_when_a_restore_fails(repo, home):
     cfg_dir = home / ".strata"
     cfg_dir.mkdir()
