@@ -71,6 +71,43 @@ def test_looker_provider_maps_system_activity_rows():
     assert provider.pdt_builds()[0].estimated_cost_usd == 5.0
 
 
+class MultiProjectPDTRunner(FakeRunner):
+    """pdt_event_log rows from a shared instance, keyed by the provider's requested fields."""
+
+    def run_inline_query(self, model, explore, fields, filters=None):
+        if explore != "pdt_event_log":
+            return super().run_inline_query(model, explore, fields, filters)
+        self.calls.append((model, explore, fields, filters))
+        return [
+            {
+                "pdt_event_log.view_name": view,
+                "pdt_event_log.created_time": "2026-06-03T01:00:00Z",
+                "pdt_event_log.connection": connection,
+                "pdt_event_log.bytes_processed": 1_000_000_000,
+            }
+            for view, connection in [
+                ("pdt_orders", "analytics_readonly"),
+                ("other_project_pdt", "finance_warehouse"),
+                ("other_project_pdt", "finance_warehouse"),
+            ]
+        ]
+
+
+def test_looker_pdt_builds_carry_connections_and_scope_to_the_project():
+    runner = MultiProjectPDTRunner()
+    builds = {b.view: b for b in LookerSystemActivityProvider(runner, days=7).pdt_builds()}
+    assert "pdt_event_log.connection" in runner.calls[-1][2]
+    assert builds["other_project_pdt"].connections == ["finance_warehouse"]
+    assert builds["other_project_pdt"].build_count == 2
+
+    graph = build_graph_with_provider(
+        FIXTURES, LookerSystemActivityProvider(MultiProjectPDTRunner(), days=7)
+    )
+    views = {r["view"] for r in graph.metadata["l1"]["pdt_ledger"]}
+    assert "pdt_orders" in views
+    assert "other_project_pdt" not in views
+
+
 def test_build_graph_with_looker_provider_contract():
     graph = build_graph_with_provider(FIXTURES, LookerSystemActivityProvider(FakeRunner(), days=30))
 

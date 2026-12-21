@@ -69,8 +69,11 @@ class ReplayLookerUsageProvider:
                     "last_built_at": None,
                     "bytes_processed": 0,
                     "estimated_cost_usd": 0.0,
+                    "connections": set(),
                 },
             )
+            if row.get("connection"):
+                current["connections"].add(str(row["connection"]))
             current["build_count"] += _int(row.get("build_count", 1))
             current["last_built_at"] = _latest_iso(current["last_built_at"], row.get("built_at"))
             current["bytes_processed"] += _int(row.get("bytes_processed", 0))
@@ -82,6 +85,7 @@ class ReplayLookerUsageProvider:
                 last_built_at=data["last_built_at"],
                 bytes_processed=data["bytes_processed"],
                 estimated_cost_usd=round(data["estimated_cost_usd"], 6),
+                connections=sorted(data["connections"]),
             )
             for view, data in sorted(by_view.items())
         ]

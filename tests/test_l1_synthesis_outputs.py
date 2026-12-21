@@ -8,9 +8,10 @@ import pytest
 from strata_lookml.errors import NotFound
 from strata_lookml.l1.enrich import enrich_graph
 from strata_lookml.l1.fixtures import load_usage_facts
-from strata_lookml.l1.types import ExploreUsage
-from strata_lookml.mcp.tools import strata_impact
+from strata_lookml.l1.types import ExploreUsage, PDTBuild
+from strata_lookml.mcp.tools import strata_impact, strata_usage_summary
 from strata_lookml.outputs import build_artifacts, write_artifacts
+from strata_lookml.outputs.notifications import build_slack_payload
 from strata_lookml.pipeline import build_graph
 from strata_lookml.synthesis.slices import build_explore_slice
 from strata_lookml.synthesis.verdicts import (
@@ -37,6 +38,50 @@ def test_l1_enrichment_static_usage_intersection_and_pdt_ledger():
     assert pdt["view"] == "pdt_orders"
     assert pdt["estimated_cost_usd"] == 6.5
     assert pdt["status"] == "unused"
+
+
+def test_pdt_ledger_scopes_unmatched_builds_to_the_project():
+    """Build facts for a view that is not a PDT in this project, on a multi-project instance.
+
+    pdt_event_log is instance-wide. A build that ran only on a connection none of this
+    project's models declare is another project's PDT and is dropped. A build on a shared
+    connection, or with no connection reported, may be a PDT deleted from this project or
+    another project's, so it surfaces as "unmatched" (never "ghost"), and it counts toward
+    none of the project's PDT totals.
+    """
+    graph = build_graph(FIXTURES)  # every fixture model declares connection "analytics_readonly"
+    pdt_builds = [
+        PDTBuild(
+            "pdt_orders", 10, "2026-11-01T05:00:00Z", 1_000_000_000, 5.0, ["analytics_readonly"]
+        ),
+        # Another project's PDT on a connection this project never uses: not ours.
+        PDTBuild("other_project_pdt", 40, None, 9_000_000_000, 9.0, ["finance_warehouse"]),
+        # Same connection as this project: deleted here, or another project's. Unknowable.
+        PDTBuild("pdt_deleted_view", 30, None, 500_000_000, 2.5, ["analytics_readonly"]),
+        # A source that reports no connection cannot rule the build out either.
+        PDTBuild("pdt_no_connection", 3, None, 100, 0.5),
+    ]
+    enrich_graph(graph, pdt_builds=pdt_builds)
+    ledger = graph.metadata["l1"]["pdt_ledger"]
+    ledger_by_view = {r["view"]: r for r in ledger}
+
+    # Negative control for the connection filter: drop it and this row comes back.
+    assert "other_project_pdt" not in ledger_by_view
+    assert {"pdt_deleted_view", "pdt_no_connection"} <= set(ledger_by_view)
+    unmatched = ledger_by_view["pdt_deleted_view"]
+    assert unmatched["status"] == "unmatched"
+    assert unmatched["build_count"] == 30
+    assert unmatched["source_file"] == ""
+    assert unmatched["used_by_explores"] == []
+    assert unmatched["evidence_ids"] == ["pdt_build:pdt_deleted_view"]
+    assert ledger_by_view["pdt_no_connection"]["status"] == "unmatched"
+    assert "ghost" not in {r["status"] for r in ledger}
+    assert ledger_by_view["pdt_orders"]["status"] in {"used", "unused", "zombie"}
+
+    # Unmatched rows stay out of the project's totals: MCP summary and the Slack payload.
+    assert strata_usage_summary(graph)["pdt_count"] == len(ledger) - 2
+    payload = build_slack_payload({"pdt_ledger": ledger})
+    assert "$5.00 PDT cost" in payload["text"]
 
 
 def test_synthesis_slice_and_evidence_validation():

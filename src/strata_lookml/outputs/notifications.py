@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from strata_lookml.l1.types import project_pdt_records
+
 
 def load_artifacts(path: str | Path) -> dict[str, Any]:
     root = Path(path)
@@ -15,7 +17,7 @@ def load_artifacts(path: str | Path) -> dict[str, Any]:
 def build_slack_payload(artifacts: dict[str, Any], repo_name: str = "strata") -> dict[str, Any]:
     summary = artifacts.get("usage_summary", {})
     dead = artifacts.get("dead_code_register", [])
-    pdt = artifacts.get("pdt_ledger", [])
+    pdt = project_pdt_records(artifacts.get("pdt_ledger", []))
     drift = artifacts.get("schema_drift", [])
     cleanup = artifacts.get("cleanup_roadmap", [])
     cost = sum(float(item.get("estimated_cost_usd", 0)) for item in pdt)

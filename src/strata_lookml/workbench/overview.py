@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from strata_lookml.ir.types import explore_key
+from strata_lookml.l1.types import project_pdt_records
 from strata_lookml.links import object_path
 from strata_lookml.mcp.tools import (
     strata_ir_status,
@@ -132,7 +133,9 @@ def overview_context(wb: Workbench) -> dict[str, Any]:
     }
 
     # --- PDT spend -----------------------------------------------------------------------
-    ledger = strata_pdt_costs(graph)
+    # Unmatched rows may be another project's PDTs (instance-wide event log): not this
+    # project's spend, so they stay out of every total here.
+    ledger = project_pdt_records(strata_pdt_costs(graph))
     costed = [r for r in ledger if r["status"] != "missing_build_facts"]
     cost_total = sum(r["estimated_cost_usd"] for r in costed)
     wasted = [r for r in costed if r["status"] in ("zombie", "unused")]

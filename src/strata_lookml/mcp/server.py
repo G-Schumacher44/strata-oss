@@ -216,7 +216,7 @@ def create_server(graph: IRGraph | None = None) -> MCPServer:
 
     @server.tool(title="PDT Costs", annotations=_READ_ONLY)
     def strata_pdt_costs() -> dict[str, Any]:
-        """List PDT builds, bytes, estimated USD cost, consumers, and status (used/unused/zombie/missing_build_facts). Returns {items, count, usage_checked, hint?}. Needs usage facts (STRATA_USAGE_FIXTURE); when it was not loaded usage_checked is false with a hint naming the env var, and an empty list means 'not checked'."""
+        """List PDT builds, bytes, estimated USD cost, consumers, and status (used/unused/zombie/missing_build_facts/unmatched). Returns {items, count, usage_checked, hint?}. Needs usage facts (STRATA_USAGE_FIXTURE); when it was not loaded usage_checked is false with a hint naming the env var, and an empty list means 'not checked'."""
         return l1_list_envelope(ir_graph, query_pdt_costs(ir_graph), "usage")
 
     @server.tool(title="Schema Drift", annotations=_READ_ONLY)

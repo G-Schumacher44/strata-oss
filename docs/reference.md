@@ -628,7 +628,7 @@ Annotations: `destructive_hint=False`, `open_world_hint=False`, `read_only_hint=
 
 **PDT Costs** (read-only)
 
-List PDT builds, bytes, estimated USD cost, consumers, and status (used/unused/zombie/missing_build_facts). Returns {items, count, usage_checked, hint?}. Needs usage facts (STRATA_USAGE_FIXTURE); when it was not loaded usage_checked is false with a hint naming the env var, and an empty list means 'not checked'.
+List PDT builds, bytes, estimated USD cost, consumers, and status (used/unused/zombie/missing_build_facts/unmatched). Returns {items, count, usage_checked, hint?}. Needs usage facts (STRATA_USAGE_FIXTURE); when it was not loaded usage_checked is false with a hint naming the env var, and an empty list means 'not checked'.
 
 Parameters: none.
 
