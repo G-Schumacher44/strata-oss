@@ -8,6 +8,11 @@ from typing import Any
 
 from strata_lookml.ir.types import IRGraph
 from strata_lookml.mcp.tools import strata_impact, strata_usage_summary, strata_validation_scope
+from strata_lookml.safe_paths import write_text_no_follow
+
+# Written into every directory `write_artifacts` fills. `strata clean` removes a directory under
+# ./output only when it carries this marker, so it never deletes an output/ that Strata did not write.
+OUTPUT_MARKER = ".strata-output"
 
 
 def build_artifacts(graph: IRGraph) -> dict[str, Any]:
@@ -38,11 +43,20 @@ def build_artifacts(graph: IRGraph) -> dict[str, Any]:
 def write_artifacts(graph: IRGraph, output_dir: str | Path) -> dict[str, str]:
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
+    # Neither the marker nor an artifact is written through a symlink: an existing output dir
+    # may hold one pointing at a LookML source, and Strata never writes LookML.
+    write_text_no_follow(
+        out / OUTPUT_MARKER,
+        "Written by `strata outputs`; `strata clean` removes this directory.\n",
+        what="output marker",
+    )
     artifacts = build_artifacts(graph)
     written: dict[str, str] = {}
     for name, payload in artifacts.items():
         path = out / f"{name}.json"
-        path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_text_no_follow(
+            path, json.dumps(payload, indent=2, sort_keys=True) + "\n", what=f"{name} artifact"
+        )
         written[name] = str(path)
     return written
 

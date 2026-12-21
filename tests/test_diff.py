@@ -257,6 +257,25 @@ def test_provenance_and_diff_never_rewrite_the_git_index(lookml_repo, tmp_path):
     assert index_state(lookml_repo) == before
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell hook")
+def test_provenance_never_runs_the_repos_fsmonitor_hook(lookml_repo, tmp_path):
+    """An analysed repo's .git/config is untrusted: `core.fsmonitor` must not run a program."""
+    marker = tmp_path / "fsmonitor-ran"
+    hook = tmp_path / "hook.sh"
+    hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    hook.chmod(0o755)
+    git(lookml_repo, "config", "core.fsmonitor", str(hook))
+    # Positive control: a plain `git status` in this repo does run the hook.
+    git(lookml_repo, "status", "--porcelain")
+    assert marker.exists(), "control: git did not run the fsmonitor hook, the test proves nothing"
+    marker.unlink()
+
+    from strata_lookml.provenance import git_source
+
+    assert git_source(lookml_repo) is not None
+    assert not marker.exists()
+
+
 def test_diff_findings_api(lookml_repo):
     from strata_lookml.diff import diff_findings
 

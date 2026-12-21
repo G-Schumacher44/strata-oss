@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from strata_lookml.errors import InvalidInput
+from strata_lookml.safe_paths import resolves_within
 
 # Line-anchored on purpose: prose that merely mentions "active slice" is not state.
 _ACTIVE_SLICE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?Active slice:[ \t]*(.+)$", re.IGNORECASE | re.M)
@@ -26,11 +27,10 @@ def _contained_file(path: Path, root: Path) -> Path | None:
     # Everything under conductor/ comes from the analysed repo, so it is untrusted: an
     # absolute path, `..` or a symlink must not let a read escape conductor/.
     try:
-        if path.is_file() and path.resolve().is_relative_to(root):
-            return path
+        is_file = path.is_file()
     except OSError:
         return None
-    return None
+    return path if is_file and resolves_within(path, root) else None
 
 
 def _slice_file(conductor_dir: Path, active: str) -> Path | None:

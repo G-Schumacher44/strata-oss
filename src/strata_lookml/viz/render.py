@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from strata_lookml.errors import InvalidInput, StrataError
+from strata_lookml.safe_paths import write_text_no_follow
 
 
 def _resolve_charts_dir() -> Path:
@@ -30,11 +31,21 @@ def _read_js(filename: str) -> str:
 
 _CHARTS_DIR = _resolve_charts_dir()
 
+# The chart is one self-contained file: the Vega bundles, the spec and the data are inline, so
+# nothing needs the network. The policy keeps it that way: no fetch, frame, form or remote image
+# (a spec or data string cannot make the page load or send anything). Vega compiles its
+# expressions with `Function`, hence 'unsafe-eval'; data:/blob: images serve the PNG export.
+CHART_CSP = (
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; "
+    "img-src data: blob:; base-uri 'none'; form-action 'none'"
+)
+
 _HTML = """\
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="{csp}">
   <title>{title}</title>
   {scripts}
   <style>
@@ -60,27 +71,6 @@ _HTML = """\
 </body>
 </html>
 """
-
-
-def _write_html(out_path: Path, html: str) -> None:
-    """Write `html` to `out_path`, refusing to follow a symlink at the final component.
-
-    A fixed or guessable path in a shared directory (e.g. /tmp) could be pre-created by another
-    local user as a symlink that redirects this write; O_NOFOLLOW turns that into an error.
-    """
-    # Where O_NOFOLLOW is unavailable (Windows) the lstat check is the only guard (best effort:
-    # it leaves a check-then-open window, but it is no worse than the platform allows).
-    if not hasattr(os, "O_NOFOLLOW") and out_path.is_symlink():
-        raise InvalidInput(f"Refusing to write chart through a symlink: {out_path}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(out_path, flags, 0o644)
-    except OSError as exc:
-        if out_path.is_symlink():
-            raise InvalidInput(f"Refusing to write chart through a symlink: {out_path}") from exc
-        raise
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(html)
 
 
 def _default_out_path() -> Path:
@@ -128,14 +118,14 @@ def render_chart(
     )
     # `<` as \u003c keeps a "</script>" inside any spec/data string from ending the script block.
     spec_json = json.dumps(spec, indent=2).replace("<", "\\u003c")
-    html = _HTML.format(title=title, scripts=scripts, spec_json=spec_json)
+    html = _HTML.format(title=title, scripts=scripts, spec_json=spec_json, csp=CHART_CSP)
 
     if out_path is None:
         out_path = _default_out_path()
     else:
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-    _write_html(out_path, html)
+    write_text_no_follow(out_path, html, what="chart", mode=0o600)  # embeds query data
     # stderr, not stdout: render_chart also runs inside the stdio MCP server, where stdout is
     # the JSON-RPC channel.
     print(out_path, file=sys.stderr)

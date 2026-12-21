@@ -690,7 +690,7 @@ Built on [Vega-Lite](https://vega.github.io/vega-lite/) by the [UW Interactive D
 | `strata build` | Parse LookML and write the IR cache (`~/.strata/cache/`) |
 | `strata chart` | Render charts to self-contained HTML |
 | `strata check` | Offline governance gates — dead code, drift, PDT, verdict validation |
-| `strata clean` | Remove `output/`, the repo's IR cache entry, legacy in-repo `strata_ir.db`, `__pycache__` |
+| `strata clean` | Remove the `output/` directories `strata outputs` wrote, the repo's IR cache entry, legacy in-repo `strata_ir.db`, `__pycache__` |
 | `strata conductor` | Manage slice-based agent workflow and handoffs |
 | `strata diff` | Findings a branch introduces or fixes, against production usage |
 | `strata dashboard` | Alias of `strata workbench`; `--out DIR` writes the workbench as one static, read-only HTML file |

@@ -13,6 +13,7 @@ from pathlib import Path
 import click
 
 from strata_lookml.config import ensure_private_dir, load_repo_path, repo_key, strata_home
+from strata_lookml.safe_paths import resolves_within
 
 
 @click.command("validate")
@@ -51,11 +52,8 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
     def inside(rel: str) -> Path | None:
         # conductor/ files and the Active slice path come from the analysed repo, so they are
         # untrusted: an absolute path, `..` or a symlink must not let a read leave the project.
-        try:
-            path = project / rel
-            return path if path.resolve().is_relative_to(project_real) else None
-        except (OSError, ValueError, RuntimeError):  # RuntimeError: symlink loop on 3.11/3.12
-            return None
+        path = project / rel
+        return path if resolves_within(path, project_real) else None
 
     def check(name: str, fn):
         try:
