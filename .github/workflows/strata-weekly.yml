@@ -33,10 +33,10 @@ jobs:
             usage: tests/fixtures/enterprise_usage_facts.json
             schema: tests/fixtures/enterprise_schema_facts.json
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive   # gcs_analytics and thelook are submodules; without them the repo is empty
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install dependencies
