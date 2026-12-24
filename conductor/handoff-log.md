@@ -4,7 +4,8 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-21 — fix/test-reliability (issue #102 time caps; Bug Hunt #96 and #57 test guards)
 
-Commit: (this commit; the PR squash-merges)
+Commit: f595816
+  (Latest implementation commit; the PR squash-merges.)
 Conductor Mode: Patch — test-only changes, no src/ change.
 Context Budget: low
 Context Loaded: AGENTS.md, handoff-log, tests/{test_workbench_export,test_bootstrap,conftest,test_l1_synthesis_outputs}.py, .gitmodules, workflows, issues #102, #96, #57.
