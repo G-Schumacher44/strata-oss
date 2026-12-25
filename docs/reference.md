@@ -180,7 +180,7 @@ Gate a LookML repo in CI: exit 0 pass, 1 gate failed, 2 usage error.
 - `--baseline FILE` — Baseline file: known finding ids are ignored, so only NEW findings fail --fail-on.
 - `--write-baseline FILE` — Write the current findings' ids to this baseline file (sorted JSON), then gate.
 - `--workbench-url TEXT` — Workbench base URL (http(s)://… or an export .html; else STRATA_WORKBENCH_URL / config workbench_url): each failure gets a link to its finding page. No base, no links.
-- `--json` — flag — Print {passed, failures, counts, source?} as JSON
+- `--json` — flag — Print {passed, failures, counts, notes, source?} as JSON
 
 ### `strata clean`
 

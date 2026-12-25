@@ -81,7 +81,11 @@ def _dead_code(
 
     dead_explore_keys: set[str] = set()
     for node in graph.nodes_by_kind("explore"):
-        key = explore_key(node.attrs.get("model", ""), node.name)
+        if not node.attrs.get("model"):
+            # Usage is recorded per `model.explore`. An explore no model includes has no such
+            # key, so its missing usage row is not evidence of anything: not checked.
+            continue
+        key = explore_key(node.attrs["model"], node.name)
         item = usage_by_key.get(key)
         zero_queries = item is None or item.query_count == 0
         not_in_content = content_keys is not None and key not in content_keys

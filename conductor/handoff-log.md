@@ -2,22 +2,23 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-20 — bughunt/ghost-pdt-detection (PR #56: unmatched PDT builds scoped to the project)
+## Date: 2026-12-25 — fix/explores-in-included-files (explores in included files belong to the models that include them)
 
-Commit: 3e7250c
+Commit: pending (anchored in the next commit)
   (Latest implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — L1 enrichment fix plus its consumers.
-Context Budget: low
-Context Loaded: AGENTS.md, handoff-log, l1/{looker,replay,fixtures,enrich,types}.py, every `pdt_ledger` consumer (gate.py, outputs/{artifacts,notifications}.py, mcp/tools.py, workbench/{overview,graph,detail}.py, synthesis/slices.py).
-Exact Next Steps: twin gate on PR #56, then operator review. Follow-up: a build whose view name matches one of this project's PDTs is still credited to it even when it ran on another project's connection (builds are keyed by view name only).
+Conductor Mode: Patch — resolver: `include` is followed for explores.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, ir/{resolver,parser,store}.py, l1/enrich.py, gate.py, synthesis/slices.py, mcp/tools.py, workbench/graph.py, Looker's `include` reference.
+Exact Next Steps: twin gate on the draft PR, then operator review. Merge order with the other four fixes for the 0.2.0 reading problems (fix/parse-one-line-lookml, fix/view-usage-edges, fix/explores-in-included-files, fix/say-not-checked, fix/impact-scope-complete, in that order): each stands alone on main, but all five edit this log and the changelog, and some touch the same functions, so every one after the first needs a small merge. Follow-up: views stay one global namespace (two models that include different views of one name still share one node).
 
 ### What changed
 
-- Branch brought up to date with main (merge, no rebase).
-- `PDTBuild.connections`: the Looker provider (`pdt_event_log.connection`, already requested) and replay rows (`connection`) record the connections each view's builds ran on; fixture facts may carry it.
-- `_pdt_ledger`: build facts for a view that is not a PDT in the graph are dropped when every connection they ran on is absent from the project's `connection` nodes; the rest get status `unmatched` (was `ghost`). The event log has no field this provider requests that names the LookML project or model, so a shared connection cannot be resolved; `unmatched` says only what the data supports.
-- `project_pdt_records` (l1/types.py) is the one filter that keeps `unmatched` rows out of project totals; consumers: workbench overview PDT spend, MCP `strata_usage_summary.pdt_count`, Slack payload cost. gate.py, the cleanup roadmap in outputs/artifacts.py and workbench/graph.py already select by status or by PDT node, so they never saw these rows.
+- `ir/includes.py` (new): `files_by_model` resolves relative and `/` paths, `*`, `**`, a missing `.lkml` and nested includes. The root of a `/` path is the nearest folder with a `manifest.lkml`, else the repo root.
+- `_resolve_explores` gives each model the explores and refinements of every file it includes. An explore in a file no model includes stays model-less.
+- A model-less explore is never dead, shows as unknown in the workbench graph, and `strata check` names it in `notes` (new key in `--json`).
+- `explore_node_deps` reads a node directly, so a model-less explore no longer stops the gate as an ambiguous name.
+- `IR_FORMAT` 3.
 
 ### Gates
 
-pytest 764 passed (762 on main at d5736b0 plus two new tests; the old ghost test was rewritten); ruff check + format --check clean; mypy clean. Negative controls: disabling the connection filter fails both new tests; making `project_pdt_records` a pass-through fails the totals assertions.
+pytest 796 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.

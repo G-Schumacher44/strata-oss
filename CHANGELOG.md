@@ -6,8 +6,23 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Explores declared outside a model file belong to the models that include that file. Strata now follows
+  `include` (relative and `/` paths, `*` and `**`, a missing `.lkml`, includes inside included files), so an
+  explore in `stock.explore.lkml` or a view file becomes `model.stock` for each including model, with that
+  model's usage. Before, it had no model, so its usage was never found: it was always dead, and its views and
+  stored tables with it. It now has a workbench page too. A refinement in an included file reaches only the
+  models that include the file.
+- Finding ids of such explores now carry the model (`dead:explore:stock.stock`, was `dead:explore:.stock`). A
+  `strata check` baseline that lists the old ids needs writing again.
+- An explore in a file no model includes is not called dead. `strata check` names it in a note, as not checked.
+- `strata check` no longer stops with "explore name is ambiguous" when a file no model includes declares an
+  explore that a model also has.
+
 ### Added
 
+- `strata check --json` has `notes`: what a check that ran could still not cover.
 - The PDT ledger reports build facts whose view is not a PDT in the analysed project as `unmatched`
   (they were dropped before). Looker's `pdt_event_log` covers the whole instance, so a build that ran only
   on connections no model in the project declares is treated as another project's PDT and left out. The

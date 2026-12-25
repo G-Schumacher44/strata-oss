@@ -547,6 +547,7 @@ def test_check_json_is_stable():
             "zombie-pdt": 2,
             "drift": None,
         },
+        "notes": [],
     }
 
 

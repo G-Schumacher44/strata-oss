@@ -37,7 +37,8 @@ strata check --repo . --usage-fixture usage_facts.json --fail-on dead-code,zombi
 
 `--fail-on` takes `dead-code`, `unused-pdt`, `zombie-pdt`, `drift`, `all` or `none`. A
 category without its fixture is a usage error (exit 2). `--json` prints
-`{passed, failures: [{category, id, message}], counts}`.
+`{passed, failures: [{category, id, message}], counts, notes}`; `notes` says what a loaded check
+could not cover, such as explores in files no model includes.
 
 ### Build IR cache (so MCP server loads instantly)
 ```bash

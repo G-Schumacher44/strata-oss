@@ -90,7 +90,10 @@ def _parse_fail_on(value: str) -> set[str]:
     "config workbench_url): each failure gets a link to its finding page. No base, no links.",
 )
 @click.option(
-    "--json", "as_json", is_flag=True, help="Print {passed, failures, counts, source?} as JSON"
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print {passed, failures, counts, notes, source?} as JSON",
 )
 def check(
     repo: str | None,
@@ -166,6 +169,8 @@ def check(
             click.secho(line, fg="red", err=True)
         for stale in result.get("stale_baseline_ids", []):
             click.secho(f"WARN stale baseline id (no longer found): {stale}", fg="yellow", err=True)
+        for note in result["notes"]:
+            click.secho(f"NOTE {note}", fg="yellow", err=True)
         summary = ", ".join(
             f"{c} {'not checked' if n is None else n}" for c, n in result["counts"].items()
         )

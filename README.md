@@ -321,8 +321,9 @@ Categories: `dead-code`, `unused-pdt`, `zombie-pdt`, `drift` (comma-separated), 
 `none` (default). The usage categories need `--usage-fixture` and `drift` needs
 `--schema-fixture`; asking for one without its fixture is a usage error, never a silent pass.
 Exit codes: `0` passed, `1` gate failed, `2` usage error. `--json` prints
-`{"passed", "failures": [{"category", "id", "message"}], "counts"}`; `counts` has every
-category, `null` where its fixture was not loaded.
+`{"passed", "failures": [{"category", "id", "message"}], "counts", "notes"}`; `counts` has every
+category, `null` where its fixture was not loaded, and `notes` says what a loaded check could not
+cover.
 
 **Adopting on a legacy repo.** Record today's findings once, commit the file, and gate on new
 ones only:
