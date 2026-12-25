@@ -6,6 +6,40 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+This release fixes how Strata reads LookML, so its "unused" lists can be trusted on more projects. Read "Changed" before
+you upgrade: a gate can fail on problems it used to miss, and some baselines need writing again.
+
+### Changed
+
+- `strata outputs` writes `null`, not `[]`, to an artifact whose check did not run.
+- `strata check --fail-on all` and `strata diff --fail-on-new` now also see the two categories below, so a gate
+  that passed can fail on views and names that were always wrong. Write the baseline again, or name the
+  categories.
+- `strata diff --json` has `not_checked` and `notes`.
+- `--fail-on` with a category that could not be checked is a usage error (exit 2) also when the facts file is
+  there but lacks the section it needs.
+- `strata clean` no longer deletes `./output/` wholesale. It removes the directories `strata outputs` wrote
+  (each now holds a `.strata-output` marker), then `./output/` if that leaves it empty. Other files there
+  are left alone. `strata outputs` refuses to write its marker or an artifact through a symlink in the output
+  directory.
+- Requires Python 3.11.4 or later (`tarfile` extraction filters, used by `strata diff`, arrived in 3.11.4).
+
+### Added
+
+- Finding category `orphan-view`: views nothing uses, found without any facts. With usage facts they are in
+  `dead-code` as before, under the same ids, so baselines and acknowledgements carry over.
+- Finding category `unresolved`: a joined, base or refined view or explore that no file declares.
+- `strata outputs` writes `not_loaded.json`, the full list of undeclared names with file and line.
+- `strata check --json` has `notes`: what a check that ran could still not cover.
+- The PDT ledger reports build facts whose view is not a PDT in the analysed project as `unmatched`
+  (they were dropped before). Looker's `pdt_event_log` covers the whole instance, so a build that ran only
+  on connections no model in the project declares is treated as another project's PDT and left out. The
+  rest may be a PDT deleted from the project or another project's PDT on a shared connection, so they are
+  labelled `unmatched` and kept out of the project's PDT totals (workbench overview, MCP
+  `strata_usage_summary.pdt_count`, Slack payload). Build facts now carry the connections they ran on.
+
 ### Fixed
 
 - The LookML parser reads several properties on one line. An unquoted value ran to the end of its line, so
@@ -66,30 +100,6 @@ All notable changes to `strata-lookml` are documented here. The format follows
   makes. `--kind dimension_group` searches only them. Drift can now report columns it never looked at: write a
   `--fail-on drift` baseline again.
 
-### Changed
-
-- `strata outputs` writes `null`, not `[]`, to an artifact whose check did not run.
-- `strata check --fail-on all` and `strata diff --fail-on-new` now also see the two categories below, so a gate
-  that passed can fail on views and names that were always wrong. Write the baseline again, or name the
-  categories.
-- `strata diff --json` has `not_checked` and `notes`.
-- `--fail-on` with a category that could not be checked is a usage error (exit 2) also when the facts file is
-  there but lacks the section it needs.
-
-### Added
-
-- Finding category `orphan-view`: views nothing uses, found without any facts. With usage facts they are in
-  `dead-code` as before, under the same ids, so baselines and acknowledgements carry over.
-- Finding category `unresolved`: a joined, base or refined view or explore that no file declares.
-- `strata outputs` writes `not_loaded.json`, the full list of undeclared names with file and line.
-- `strata check --json` has `notes`: what a check that ran could still not cover.
-- The PDT ledger reports build facts whose view is not a PDT in the analysed project as `unmatched`
-  (they were dropped before). Looker's `pdt_event_log` covers the whole instance, so a build that ran only
-  on connections no model in the project declares is treated as another project's PDT and left out. The
-  rest may be a PDT deleted from the project or another project's PDT on a shared connection, so they are
-  labelled `unmatched` and kept out of the project's PDT totals (workbench overview, MCP
-  `strata_usage_summary.pdt_count`, Slack payload). Build facts now carry the connections they ran on.
-
 ### Security
 
 - `strata bootstrap` and `strata conductor init` refuse to run when any destination in the target repo
@@ -104,14 +114,6 @@ All notable changes to `strata-lookml` are documented here. The format follows
 - The `strata-pr` workflow no longer places changed file names into a shell script through `${{ }}`. The
   names travel through a NUL-delimited file into a bash array, and the PR number and base SHA travel through
   `env:`. The weekly workflow drops an unused `id-token: write` permission.
-
-### Changed
-
-- `strata clean` no longer deletes `./output/` wholesale. It removes the directories `strata outputs` wrote
-  (each now holds a `.strata-output` marker), then `./output/` if that leaves it empty. Other files there
-  are left alone. `strata outputs` refuses to write its marker or an artifact through a symlink in the output
-  directory.
-- Requires Python 3.11.4 or later (`tarfile` extraction filters, used by `strata diff`, arrived in 3.11.4).
 
 ## [0.2.0] - 2026-12-18
 
@@ -577,7 +579,8 @@ Also:
 - README CI badge and Quick Start point at strata-oss
   ([#17](https://github.com/G-Schumacher44/strata-oss/pull/17)).
 
-[Unreleased]: https://github.com/G-Schumacher44/strata-oss/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/G-Schumacher44/strata-oss/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/G-Schumacher44/strata-oss/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.6...v0.1.7

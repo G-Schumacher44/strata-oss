@@ -1,8 +1,8 @@
 [project]
 name = "strata-mcpb-shim"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP Bundle launcher for Strata — resolves the published strata-lookml package via uv."
 requires-python = ">=3.11.4"
 dependencies = [
-  "strata-lookml==0.2.0",
+  "strata-lookml==0.3.0",
 ]
