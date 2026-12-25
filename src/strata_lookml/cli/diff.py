@@ -38,7 +38,10 @@ from strata_lookml.cli._contract import JsonCommand
     "--fail-on-new", is_flag=True, help="Exit 1 if the head introduces any new finding (CI use)."
 )
 @click.option(
-    "--json", "as_json", is_flag=True, help="Print {base, head, new, fixed, unchanged_count}"
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print {base, head, new, fixed, unchanged_count, not_checked, notes}",
 )
 def diff(
     base_ref: str,
@@ -63,6 +66,7 @@ def diff(
     strata diff origin/main feature --usage-fixture usage_facts.json --fail-on-new --json
     """
     from strata_lookml.diff import diff_findings
+    from strata_lookml.l1.coverage import gaps_text
 
     root = Path(repo).expanduser().resolve() if repo else Path.cwd()
     outcome = diff_findings(root, base_ref, head_ref, usage_fixture, schema_fixture)
@@ -79,5 +83,9 @@ def diff(
             for r in records:
                 click.secho(f"{marker} [{r['category']}] {r['label']} ({r['id']})", fg=color)
         click.echo(f"{len(new)} new, {len(fixed)} fixed, {unchanged} unchanged")
+        if gaps := gaps_text(outcome.not_checked):
+            click.secho(f"Not checked: {gaps}", fg="yellow", err=True)
+        for note in outcome.notes:
+            click.secho(f"NOTE {note}", fg="yellow", err=True)
     if fail_on_new and new:
         raise SystemExit(1)

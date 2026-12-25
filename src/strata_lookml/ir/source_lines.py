@@ -39,6 +39,21 @@ def attach_source_lines(graph: IRGraph) -> None:
         line = _definition_line(repo_path, node.source_file, kind, name)
         if line is not None:
             node.attrs["source_line"] = line
+    for error in graph.metadata.get("resolution_errors", []):
+        child = graph.get_node(error.get("extended_by", ""))
+        if child and "source_line" in child.attrs:
+            error["source_line"] = child.attrs["source_line"]
+    undeclared = (graph.metadata.get(key, []) for key in ("unresolved", "not_loaded"))
+    for item in (item for items in undeclared for item in items):
+        if item["relation"] == "refinement":
+            line = _definition_line(
+                repo_path, item["source_file"], item["kind"], "+" + item["name"]
+            )
+        else:
+            user = graph.get_node(item["used_by"])
+            line = user.attrs.get("source_line") if user else None
+        if line is not None:
+            item["source_line"] = line
     # A PDT is its view's derived table: it cites the defining view's line.
     for node_id, node in graph.nodes.items():
         view = graph.get_node(f"view:{node_id[4:]}") if node_id.startswith("pdt:") else None

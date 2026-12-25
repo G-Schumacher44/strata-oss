@@ -42,9 +42,36 @@ All notable changes to `strata-lookml` are documented here. The format follows
 - An explore in a file no model includes is not called dead. `strata check` names it in a note, as not checked.
 - `strata check` no longer stops with "explore name is ambiguous" when a file no model includes declares an
   explore that a model also has.
+- A check that did not run is no longer shown as one that found nothing. `strata findings`, `strata diff`
+  and the workbench's Findings page name the categories that were not checked and why. Without content
+  references, a dead explore or zombie PDT that is no longer listed counts as not checked, not as fixed.
+- Usage facts are validated like schema facts: a misspelled or missing section, a wrong type or a missing
+  field is an error that says what to fix. A misspelled `explore_usage` used to make every explore dead.
+  Leaving out `content_references` or `pdt_builds` reports the checks that need them as not checked. A facts
+  file that is missing or not JSON gives an error, not a traceback.
+- In a model that includes files from another project (`include: "//project/..."`), a name the repo does not
+  declare is reported as not loaded. A missing `extends` target there used to fail the gate, and refinements
+  and joins of imported views vanished without a word. In a model without such an include, and in a file no model
+  includes, nothing is excused.
+- The Slack report says "not checked", not `$0.00`, when the usage facts have no `pdt_builds`; MCP
+  `strata_pdt_costs` and `strata_usage_summary` have `builds_checked`.
+
+### Changed
+
+- `strata outputs` writes `null`, not `[]`, to an artifact whose check did not run.
+- `strata check --fail-on all` and `strata diff --fail-on-new` now also see the two categories below, so a gate
+  that passed can fail on views and names that were always wrong. Write the baseline again, or name the
+  categories.
+- `strata diff --json` has `not_checked` and `notes`.
+- `--fail-on` with a category that could not be checked is a usage error (exit 2) also when the facts file is
+  there but lacks the section it needs.
 
 ### Added
 
+- Finding category `orphan-view`: views nothing uses, found without any facts. With usage facts they are in
+  `dead-code` as before, under the same ids, so baselines and acknowledgements carry over.
+- Finding category `unresolved`: a joined, base or refined view or explore that no file declares.
+- `strata outputs` writes `not_loaded.json`, the full list of undeclared names with file and line.
 - `strata check --json` has `notes`: what a check that ran could still not cover.
 - The PDT ledger reports build facts whose view is not a PDT in the analysed project as `unmatched`
   (they were dropped before). Looker's `pdt_event_log` covers the whole instance, so a build that ran only

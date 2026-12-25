@@ -95,6 +95,7 @@ All artifacts land in `output/<repo-name>/`:
 | `cleanup_roadmap.json` | Prioritized action list (deprecate / kill PDT / repair schema) |
 | `schema_drift.json` | IR references tables or columns absent from warehouse schema |
 | `migration_impact.json` | Per physical table: which views and explores break if it changes |
+| `not_loaded.json` | Views and explores the LookML names but the repo does not declare |
 | `validation_scope.json` | Minimal explore set to revalidate for a set of changed files |
 | `usage_summary.json` | Counts: explores, queries, dead, PDTs, schema drift issues |
 

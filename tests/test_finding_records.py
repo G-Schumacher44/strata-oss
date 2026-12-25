@@ -91,7 +91,7 @@ def test_duplicate_ids_keep_every_record_and_the_baseline_dedupes(tmp_path):
     assert evaluate_gate(graph, {"drift"}, {"drift": set(ids)})["passed"]
 
 
-def test_a_resolution_error_is_an_integrity_record_with_no_guessed_location(tmp_path):
+def test_a_missing_extends_target_cites_the_view_that_extends_it(tmp_path):
     (tmp_path / "orders.view.lkml").write_text(
         "view: orders {\n  extends: [gone]\n  dimension: id { sql: ${TABLE}.id ;; }\n}\n",
         encoding="utf-8",
@@ -99,12 +99,13 @@ def test_a_resolution_error_is_an_integrity_record_with_no_guessed_location(tmp_
     records = finding_records(build_graph(tmp_path))
 
     assert [(r["category"], r["id"]) for r in records] == [
-        ("integrity", "resolution:view:missing_extends_target:gone")
+        ("integrity", "resolution:view:missing_extends_target:gone"),
+        ("orphan-view", "dead:view:orders"),  # no explore uses it either
     ]
     record = records[0]
     assert record["label"] == "gone: missing extends target"
     assert record["subject_id"] is None
-    assert record["source_file"] is None and record["source_line"] is None
+    assert (record["source_file"], record["source_line"]) == ("orders.view.lkml", 1)
     assert _integrity_failures(build_graph(tmp_path)) == [
         {k: record[k] for k in ("category", "id", "message")}
     ]

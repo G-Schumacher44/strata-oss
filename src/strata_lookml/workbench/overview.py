@@ -35,6 +35,8 @@ _ACTIONS = {
 }
 _KIND_NOUNS = {"physical_table": "warehouse table", "pdt": "PDT"}
 _FINDING_LABELS = {
+    "orphan-view": "unused views",
+    "unresolved": "undeclared names",
     "unused-pdt": "unused PDTs",
     "dead-code": "dead code",
     "zombie-pdt": "zombie PDTs",

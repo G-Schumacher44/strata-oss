@@ -35,7 +35,7 @@ strata check --repo . --schema-fixture schema_facts.json --fail-on drift
 strata check --repo . --usage-fixture usage_facts.json --fail-on dead-code,zombie-pdt --json
 ```
 
-`--fail-on` takes `dead-code`, `unused-pdt`, `zombie-pdt`, `drift`, `all` or `none`. A
+`--fail-on` takes `orphan-view`, `unresolved` (both need no facts), `dead-code`, `unused-pdt`, `zombie-pdt`, `drift`, `all` or `none`. A
 category without its fixture is a usage error (exit 2). `--json` prints
 `{passed, failures: [{category, id, message}], counts, notes}`; `notes` says what a loaded check
 could not cover, such as explores in files no model includes.
@@ -157,7 +157,8 @@ Strata resolves config in this order for most commands:
 
 ## Output Artifacts
 
-`strata outputs` writes 8 JSON files per run:
+`strata outputs` writes 9 JSON files per run. One whose check did not run holds `null`; `[]` means the
+check ran and found nothing.
 
 | File | Content |
 |---|---|
@@ -168,6 +169,7 @@ Strata resolves config in this order for most commands:
 | `schema_drift.json` | Missing column/table hits with field → table → source traceability |
 | `migration_impact.json` | Blast radius per explore (fields, joins, content) |
 | `cleanup_roadmap.json` | Prioritized cleanup steps with cost/risk labels |
+| `not_loaded.json` | Views and explores named in the repo but not declared in it, with file and line |
 | `validation_scope.json` | What was and wasn't validated, offline tier, fixture period |
 
 ---

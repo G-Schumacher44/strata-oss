@@ -577,6 +577,7 @@ def test_check_json_is_stable():
         ],
         "counts": {
             "integrity": 0,
+            "unresolved": 0,
             "dead-code": 11,
             "unused-pdt": 0,
             "zombie-pdt": 2,

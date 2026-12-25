@@ -2,23 +2,23 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-25 — fix/explores-in-included-files (explores in included files belong to the models that include them)
+## Date: 2026-12-25 — fix/say-not-checked (a check that did not run says so)
 
-Commit: 1954469
+Commit: efa279d
   (Latest implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — resolver: `include` is followed for explores.
+Conductor Mode: Patch — coverage reporting across the gate, findings, diff, outputs and the workbench.
 Context Budget: medium
-Context Loaded: AGENTS.md, handoff-log, ir/{resolver,parser,store}.py, l1/enrich.py, gate.py, synthesis/slices.py, mcp/tools.py, workbench/graph.py, Looker's `include` reference.
-Exact Next Steps: merge fix/say-not-checked and fix/impact-scope-complete in that order; each needs a small merge with main first. Follow-up: views stay one global namespace (two models that include different views of one name still share one node).
+Context Loaded: AGENTS.md, handoff-log, l1/{enrich,fixtures,schema,provider,types}.py, gate.py, triage.py, diff.py, outputs/, cli/{check,diff,findings}.py, workbench findings and overview, docs/{runbook,cli-guide}.md.
+Exact Next Steps: merge fix/impact-scope-complete, after a small merge with main. For review: G16 (a dead-code id that is gone counts as fixed) now needs content references; without them it is `not_checked`, because explores were not checked at all. Follow-up: loading imported projects is not part of this.
 
 ### What changed
 
-- `ir/includes.py` (new): `files_by_model` resolves relative and `/` paths, `*`, `**`, a missing `.lkml` and nested includes. The root of a `/` path is the nearest folder with a `manifest.lkml`, else the repo root.
-- `_resolve_explores` gives each model the explores and refinements of every file it includes. An explore in a file no model includes stays model-less.
-- A model-less explore is never dead, shows as unknown in the workbench graph, and `strata check` names it in `notes` (new key in `--json`).
-- `explore_node_deps` reads a node directly, so a model-less explore no longer stops the gate as an ambiguous name.
-- `IR_FORMAT` 3.
+- `l1/coverage.py` (new) is the one source for what was not checked and why; `strata check`, `findings`, `diff`, `outputs`, triage and the workbench read it.
+- New opt-in categories, both without facts: `orphan-view` (same ids as `dead-code`, which takes them over once usage facts load) and `unresolved` (a view or explore that is named but not declared).
+- Where a model includes `//project/...`, the undeclared names it reads are "not loaded" (`not_loaded.json`), a missing `extends` target included. Other models, and files no model includes, are not excused. An acknowledged failure that turns into "not loaded" is `not_checked`, not fixed. Explore refinements are looked up per model.
+- `l1/fixtures.py` validates usage facts: misspelled or missing sections and wrong types are errors. Whole floats and numeric content ids are accepted.
+- An artifact whose check did not run is `null`. `strata diff` does not call a finding fixed when the head was not checked for it.
 
 ### Gates
 
-pytest 796 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+pytest 851 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.

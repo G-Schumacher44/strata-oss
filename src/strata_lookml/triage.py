@@ -35,9 +35,9 @@ from typing import Any, Literal
 
 from strata_lookml.config import ensure_private_dir, strata_home, triage_path
 from strata_lookml.errors import InvalidInput, StrataError
-from strata_lookml.gate import FINDING_CATEGORIES, INTEGRITY, finding_records
+from strata_lookml.gate import FINDING_CATEGORIES, INTEGRITY, baselined_ids, finding_records
 from strata_lookml.ir.types import IRGraph
-from strata_lookml.l1.enrich import analysis_coverage
+from strata_lookml.l1.coverage import fully_checked, not_loaded_ids
 from strata_lookml.safe_paths import check_write_destination
 
 TRIAGE_VERSION = 1
@@ -71,22 +71,27 @@ class TriageRow:
 
 @dataclass(frozen=True)
 class _Findings:
-    """What one graph says right now: each current finding id's category, and the categories
-    whose check ran (integrity always; an opt-in category only when its facts were loaded)."""
+    """What one graph says right now: each current finding id's category, the categories in
+    which an absent id is really gone (integrity always; an opt-in one only when its check ran
+    in full, `fully_checked`), and the integrity ids that are absent only because their target
+    may be an imported project's."""
 
     current: Mapping[str, str]
     checked: frozenset[str]
+    not_loaded: frozenset[str]
 
     @classmethod
     def of(cls, graph: IRGraph) -> _Findings:
         current: dict[str, str] = {}
         for record in finding_records(graph):
             current.setdefault(record["id"], record["category"])
-        # Each category's own facts decide (FINDING_CATEGORIES): usage for dead-code and the
-        # PDT categories, schema for drift. Content references feed dead code but gate nothing.
-        coverage = analysis_coverage(graph)
-        ran = {c for c, facts in FINDING_CATEGORIES.items() if coverage[facts]}
-        return cls(current, frozenset(ran | {INTEGRITY}))
+        return cls(
+            current, fully_checked(graph, FINDING_CATEGORIES) | {INTEGRITY}, not_loaded_ids(graph)
+        )
+
+    def covers(self, finding_id: str, category: str) -> bool:
+        """True when this run would have reported the finding if it were still there."""
+        return category in self.checked and finding_id not in self.not_loaded
 
 
 def _empty_document() -> dict[str, Any]:
@@ -304,7 +309,7 @@ class TriageStore:
         def apply(stored: dict[str, Any]) -> bool:
             changed = False
             for finding_id, entry in list(stored.items()):
-                if entry["category"] not in self._findings.checked:
+                if not self._findings.covers(finding_id, entry["category"]):
                     continue
                 if finding_id in self._findings.current:
                     changed |= entry.pop("first_absent_at", None) is not None
@@ -379,6 +384,7 @@ def triage_rows(
     stored = store.observe()["ids"] if store is not None else {}
     acked = {i: e for i, e in stored.items() if "unacked_at" not in e}
     known = baseline or {}
+    accepted = {c: baselined_ids(known, c) for c in FINDING_CATEGORIES}
 
     rows: list[TriageRow] = []
     seen: set[str] = set()
@@ -389,7 +395,7 @@ def triage_rows(
         seen.add(finding_id)
         entry = acked.get(finding_id, {})
         status: Status
-        if finding_id in known.get(category, ()):
+        if finding_id in accepted.get(category, ()):
             status = "baselined"
         elif entry:
             status = "acknowledged"
@@ -418,7 +424,7 @@ def triage_rows(
         if finding_id not in seen:
             absent.setdefault((entry["category"], finding_id), entry)
     for (category, finding_id), entry in sorted(absent.items()):
-        checked = category in findings.checked
+        checked = findings.covers(finding_id, category)
         rows.append(
             TriageRow(
                 id=finding_id,

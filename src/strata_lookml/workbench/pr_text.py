@@ -13,6 +13,8 @@ from typing import Any
 from strata_lookml.links import finding_path, link, object_path
 
 CATEGORY_LABELS = {
+    "orphan-view": "unused view",
+    "unresolved": "undeclared name",
     "dead-code": "dead code",
     "zombie-pdt": "zombie PDT",
     "unused-pdt": "unused PDT",
@@ -26,6 +28,7 @@ ACTION_LABELS = {
 }
 # The cleanup action a finding category maps to (the roadmap's own action names).
 CATEGORY_ACTIONS = {
+    "orphan-view": "review_for_deprecation",
     "dead-code": "review_for_deprecation",
     "zombie-pdt": "review_unused_pdt_cost",
     "unused-pdt": "review_unused_pdt_cost",

@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from strata_lookml.errors import InvalidInput, NotFound, StrataError
 from strata_lookml.identifiers import explore_matches, explores_by_key, table_matches
 from strata_lookml.ir.types import explore_id, explore_key
+from strata_lookml.l1.coverage import finding_gaps
 from strata_lookml.links import finding_path, graph_path, object_path
 from strata_lookml.mcp.tools import strata_object
 from strata_lookml.outputs.artifacts import cleanup_roadmap
@@ -273,6 +274,7 @@ class App:
         self._fixed_rows: dict[str, TriageRow] | None = None
         self._detail = Detail(workbench, cleanup_roadmap(workbench.graph.metadata.get("l1", {})))
         # Built once (D8): the graph never changes under a running server.
+        self._gaps = finding_gaps(workbench.graph)
         self._graph_data = build_graph_data(workbench.graph)
         self._graph_ids = frozenset(n["data"]["id"] for n in self._graph_data["nodes"])
         self._jump = jump_index(workbench)
@@ -502,7 +504,9 @@ class App:
     def _findings_context(self, rows: list[TriageRow], query: Query) -> dict[str, Any]:
         records = self.workbench.records
         costs = {r["id"]: float(r["cost_usd"]) for r in records if r.get("cost_usd") is not None}
-        return findings_context(rows, query, costs=costs, days=self._period().get("days"))
+        return findings_context(
+            rows, query, costs=costs, days=self._period().get("days"), gaps=self._gaps
+        )
 
     def _api_pr_comment(self, query: Mapping[str, list[str]]) -> Response:
         """`pr_text.pr_comment` for the current findings among `?id=...` (the list's `c`).

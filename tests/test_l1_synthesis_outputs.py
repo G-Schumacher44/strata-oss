@@ -595,21 +595,25 @@ def test_analysis_coverage_reads_each_enrichment_marker():
         "usage": False,
         "schema": False,
         "content": False,
+        "builds": False,
     }
     assert analysis_coverage(build_graph(gcs, usage)) == {
         "usage": True,
         "schema": False,
         "content": True,
+        "builds": True,
     }
     assert analysis_coverage(build_graph(gcs, None, schema)) == {
         "usage": False,
         "schema": True,
         "content": False,
+        "builds": False,
     }
     assert analysis_coverage(build_graph(gcs, usage, schema)) == {
         "usage": True,
         "schema": True,
         "content": True,
+        "builds": True,
     }
 
 

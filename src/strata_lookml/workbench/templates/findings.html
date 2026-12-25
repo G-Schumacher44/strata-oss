@@ -11,7 +11,7 @@
 <kbd>/</kbd>
 </form>
 </div>
-<nav class="cats" aria-label="Category">{% for chip in chips %}<a class="chip" href="{{ chip.href }}" data-chip{% if chip.current %} aria-current="page"{% endif %}{% if chip.count == 0 and not chip.current and chip.key != "all" %} data-empty{% endif %}>{{ chip.label }} <span class="n">{{ chip.count }}</span></a>{% endfor %}<span class="hint"><kbd>f</kbd> cycles category</span></nav>
+<nav class="cats" aria-label="Category">{% for chip in chips %}<a class="chip" href="{{ chip.href }}" data-chip{% if chip.current %} aria-current="page"{% endif %}{% if chip.count == 0 and not chip.current and chip.key != "all" %} data-empty{% endif %}>{{ chip.label }} <span class="n"{% if chip.gap %} title="{{ chip.gap }}"{% endif %}>{% if chip.gap and chip.count == 0 %}not checked{% else %}{{ chip.count }}{% endif %}</span></a>{% endfor %}<span class="hint"><kbd>f</kbd> cycles category</span></nav>
 <div class="list" role="table" aria-label="Findings">
 <div class="lhead" role="row"><span role="columnheader"><input type="checkbox" class="cbx" aria-label="Select all shown" data-select-all disabled></span><span role="columnheader" class="h-cat">Category</span><span role="columnheader">Finding</span><span role="columnheader" class="h-loc">Location</span><span role="columnheader" class="h-cost">{{ cost_heading }}</span><span role="columnheader">Status</span></div>
 {% for item in items %}<div class="row" role="row" data-row data-ids="{{ item.ids_json }}" data-locations="{{ item.locations_json }}"{% if item.href %} data-href="{{ item.href }}"{% endif %}>

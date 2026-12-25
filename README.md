@@ -169,7 +169,7 @@ export STRATA_SCHEMA_FIXTURE=tests/fixtures/enterprise_schema_facts.json
 
 ```bash
 $ strata check
-Strata check passed (integrity 0, dead-code 11, unused-pdt 0, zombie-pdt 2, drift 14).
+Strata check passed (integrity 0, unresolved 0, dead-code 11, unused-pdt 0, zombie-pdt 2, drift 14).
 
 $ strata query status
 {
@@ -186,6 +186,7 @@ $ strata outputs --out /tmp/strata-demo
   "usage_summary": "/tmp/strata-demo/usage_summary.json",
   "cleanup_roadmap": "/tmp/strata-demo/cleanup_roadmap.json",
   "migration_impact": "/tmp/strata-demo/migration_impact.json",
+  "not_loaded": "/tmp/strata-demo/not_loaded.json",
   "validation_scope": "/tmp/strata-demo/validation_scope.json"
 }
 
@@ -317,12 +318,18 @@ strata check --repo . --schema-fixture schema_facts.json --fail-on drift
 strata check --repo . --usage-fixture usage_facts.json --schema-fixture schema_facts.json --fail-on all
 ```
 
-Categories: `dead-code`, `unused-pdt`, `zombie-pdt`, `drift` (comma-separated), or `all` /
-`none` (default). The usage categories need `--usage-fixture` and `drift` needs
-`--schema-fixture`; asking for one without its fixture is a usage error, never a silent pass.
+Categories: `orphan-view`, `unresolved`, `dead-code`, `unused-pdt`, `zombie-pdt`, `drift`
+(comma-separated), or `all` / `none` (default). `orphan-view` (a view nothing uses) and
+`unresolved` (a view or explore that is named but not declared) need no facts; with usage facts
+the unused views are listed under `dead-code` instead. The usage categories need
+`--usage-fixture` and `drift` needs `--schema-fixture`; asking for one without its facts is a
+usage error, never a silent pass. In a repo that includes files from another project
+(`include: "//project/..."`), a name this repo does not declare is noted as not loaded, not
+reported as a failure, where the model that reads it also includes such a file. Elsewhere it is
+reported as usual.
 Exit codes: `0` passed, `1` gate failed, `2` usage error. `--json` prints
 `{"passed", "failures": [{"category", "id", "message"}], "counts", "notes"}`; `counts` has every
-category, `null` where its fixture was not loaded, and `notes` says what a loaded check could not
+category, `null` where it was not checked, and `notes` says what a loaded check could not
 cover.
 
 **Adopting on a legacy repo.** Record today's findings once, commit the file, and gate on new
@@ -791,9 +798,11 @@ Exits 0 if the gate passes, 1 if it fails. No Looker instance, no credentials, n
 
 ### Output Artifacts
 
-`strata outputs` writes 8 JSON files per run: `catalog`, `usage_summary`, `dead_code_register`,
-`pdt_ledger`, `schema_drift`, `migration_impact`, `cleanup_roadmap`, `validation_scope`. All
-deterministic — same fixtures produce identical output. Feed them to downstream reporting or
+`strata outputs` writes 9 JSON files per run: `catalog`, `usage_summary`, `dead_code_register`,
+`pdt_ledger`, `schema_drift`, `migration_impact`, `cleanup_roadmap`, `not_loaded`,
+`validation_scope`. A file whose check did not run holds `null`; `[]` means it ran and found
+nothing.
+All deterministic — same fixtures produce identical output. Feed them to downstream reporting or
 consume them in your AI client via the MCP layer.
 
 ---

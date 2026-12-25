@@ -45,6 +45,7 @@ def resolve_graph(raw_graph: IRGraph) -> IRGraph:
     _emit_view_uses(resolved)
     resolved.metadata["used_by_imported"] = _uses_by_imported(resolved, parsed_files)
     _mark_orphans(resolved)
+    _record_unresolved(resolved, parsed_files)
     return resolved
 
 
@@ -203,7 +204,12 @@ def _resolve_explores(parsed_files: list[dict[str, Any]]) -> _ResolvedSet:
                 objects[explore_id(model, name)] = obj
         for error in result.errors:
             # A chain through a shared or another model's explore is found again per namespace.
-            key = (error["type"], error.get("name"), tuple(sorted(error.get("chain", []))))
+            key = (
+                error["type"],
+                error.get("name"),
+                error.get("extended_by"),
+                tuple(sorted(error.get("chain", []))),
+            )
             if key not in seen_errors:
                 seen_errors.add(key)
                 errors.append(error)
@@ -260,7 +266,16 @@ def _resolve_named_objects(
             return _empty_object(name, kind)
         record = definitions.get(name)
         if record is None:
-            errors.append({"kind": kind, "type": "missing_extends_target", "name": name})
+            error = {"kind": kind, "type": "missing_extends_target", "name": name}
+            if resolving:
+                child = definitions[resolving[-1]]
+                by = (
+                    f"view:{child['name']}"
+                    if kind == "view"
+                    else explore_id(child["model"], child["name"])
+                )
+                error |= {"extended_by": by, "source_file": child["source_file"]}
+            errors.append(error)
             return _empty_object(name, kind)
 
         resolving.append(name)
@@ -555,6 +570,82 @@ def _emit_explores(
                     },
                 )
             )
+
+
+def _imported_projects(parsed_files: list[dict[str, Any]]) -> list[str]:
+    """The projects this repo includes files from (`include: "//project/..."`)."""
+    return sorted({project for parsed in parsed_files for project in _imports_of(parsed)})
+
+
+def _imports_of(parsed: dict[str, Any]) -> list[str]:
+    includes = _as_list(parsed.get("properties", {}).get("include"))
+    return [str(i)[2:].split("/", 1)[0] for i in includes if str(i).startswith("//")]
+
+
+def _reach_of_imports(parsed_files: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
+    """The files read next to an imported project's, and the names of the models that read one:
+    a name missing there may be declared in that project. Anywhere else it is simply missing."""
+    importing = {str(parsed["path"]) for parsed in parsed_files if _imports_of(parsed)}
+    by_path = {str(parsed["path"]): parsed for parsed in parsed_files}
+    files, models = set(importing), set()
+    for model_path, reached in files_by_model(parsed_files).items():
+        together = {model_path, *reached}
+        if together & importing:
+            files |= together
+            models.add(_model_name(by_path[model_path]))
+    return files, models
+
+
+def _record_unresolved(graph: IRGraph, parsed_files: list[dict[str, Any]]) -> None:
+    """Record every view or explore named in this repo but not declared in it: `unresolved`, or
+    `not_loaded` when it may be declared in a project that is included next to it, which Strata
+    does not load. A missing `extends` target of the second kind is not a resolution error.
+    """
+    files, models = _reach_of_imports(parsed_files)
+    unresolved: list[dict[str, Any]] = []
+    not_loaded: list[dict[str, Any]] = []
+
+    def add(relation: str, kind: str, name: str, by: str, source_file: str, model: str) -> None:
+        may_be_imported = model in models if model else source_file in files
+        (not_loaded if may_be_imported else unresolved).append(
+            {
+                "id": f"unresolved:{relation}:{by}:{name}",
+                "relation": relation,
+                "kind": kind,
+                "name": name,
+                "used_by": by,
+                "source_file": source_file,
+            }
+        )
+
+    errors = graph.metadata["resolution_errors"]
+    missing = [
+        e for e in errors if e["type"] == "missing_extends_target" and e.get("source_file") in files
+    ]
+    graph.metadata["resolution_errors"] = [e for e in errors if e not in missing]
+    for error in missing:
+        source_file = error["source_file"]
+        add("extends", error["kind"], error["name"], error["extended_by"], source_file, "")
+    for node in graph.nodes_by_kind("explore"):
+        body = node.attrs["body"]
+        if str(body.get("extension", "")) == "required":
+            continue  # a template: its base view may be the extending explore's to name
+        model = str(node.attrs.get("model", ""))
+        base = str(body.get("from") or body.get("view_name") or node.name)
+        if f"view:{base}" not in graph.nodes:
+            add("base_view", "view", base, node.id, node.source_file, model)
+        for join in node.attrs["joins"]:
+            view = str(join.get("from") or join["name"])
+            if f"view:{view}" not in graph.nodes:
+                add("join", "view", view, node.id, node.source_file, model)
+    refined = {
+        (r["kind"], r["name"], r["source_file"]) for r in _imported_refinements(parsed_files)
+    }
+    for kind, name, source_file in sorted(refined):
+        add("refinement", kind, name, source_file, source_file, "")
+    graph.metadata["imported_projects"] = _imported_projects(parsed_files)
+    graph.metadata["unresolved"] = unresolved
+    graph.metadata["not_loaded"] = not_loaded
 
 
 def _emit_view_uses(graph: IRGraph) -> None:
