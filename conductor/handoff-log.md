@@ -2,24 +2,21 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-25 — fix/impact-scope-complete (change impact is complete: tables from SQL, scope through files and inheritance, dimension groups)
+## Date: 2026-12-25 — release/0.3.0 (version change and release notes for 0.3.0)
 
-Commit: c66f959
+Commit: 941911d
   (Latest implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — resolver, validation scope and field lookups.
-Context Budget: medium
-Context Loaded: AGENTS.md, handoff-log, ir/{resolver,parser,store}.py, identifiers.py, validation.py, mcp/{tools,server}.py, cli/query.py, l1/schema.py, outputs/pr_report.py, scripts/pr_comment.py, Looker's `dimension_group` reference.
-Exact Next Steps: all five fixes for the 0.2.0 reading problems are on main once this merges. A 0.3.0 release (the changelog lists changed JSON and ids) is the operator's call. Follow-up: words after FROM or JOIN in SQL comments and strings are still read as tables. A dimension and a dimension group of the same name share one field id, and the dimension wins.
+Conductor Mode: Patch — version fields and changelog, no code change.
+Context Budget: small
+Context Loaded: AGENTS.md, handoff-log, CHANGELOG.md, release.yml, pyproject.toml, mcpb/, server.json.
+Exact Next Steps: operator review and merge, then the operator pushes the `v0.3.0` tag. The tag publishes to PyPI, the GitHub Release and the MCP registry. If that is on a later day, correct the date in the changelog first.
 
 ### What changed
 
-- `_derived_sql` hands `_sql_upstreams` the SQL a derived table runs (`sql`, `sql_create`, `create_process`). It used to scan the printed Python dict, where a newline is two characters, and the trigger SQL with it.
-- `validation_scope`: a changed view reaches explores through every view that extends it, a changed table only those that read it. `FileIndex` maps a `.lkml` path to all it declares or refines; `explore:` and `model:` are accepted.
-- `dimension_group` is a field kind. `field_node` finds the group behind `sent_date` or `days_to_reply`; drift reads `sql_start` and `sql_end` too.
-- The `strata-pr` comment uses the same file mapping.
-- A SQL Server table hint (`FROM orders (NOLOCK)`) does not make the table a function.
-- Left over from #108: a baselined name that is now "not loaded" is not listed as a stale baseline id.
+- 0.3.0 in every version field: `pyproject.toml`, `mcpb/manifest.json`, the `strata-lookml==` pin in `mcpb/pyproject.toml` and `server.json` (top level and package), which `release.yml` checks against the tag, and the version of `mcpb/pyproject.toml` itself, which it does not check.
+- The changelog's Unreleased notes are now `[0.3.0]`, with a short introduction, one section per kind of change and "Changed" first.
+- The README badge says Python 3.11.4+, as `pyproject.toml` has since #103.
 
 ### Gates
 
-pytest 881 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+The version check in `release.yml` passes for 0.3.0. pytest 881 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean. Two tests fail here and on main alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` and `test_provenance_never_runs_the_repos_fsmonitor_hook`. The scale-timing test and the package build were not run here.
