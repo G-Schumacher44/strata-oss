@@ -4,7 +4,7 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-25 — fix/say-not-checked (a check that did not run says so)
 
-Commit: 1ebdd52
+Commit: ed8c16e
   (Latest implementation commit; the PR squash-merges.)
 Conductor Mode: Patch — coverage reporting across the gate, findings, diff, outputs and the workbench.
 Context Budget: medium
