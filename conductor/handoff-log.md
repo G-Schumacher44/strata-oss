@@ -4,7 +4,7 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-25 — fix/parse-one-line-lookml (LookML parser: one-line properties, comments in lists, unreadable files)
 
-Commit: pending (anchored in the next commit)
+Commit: a489ea9
   (Latest implementation commit; the PR squash-merges.)
 Conductor Mode: Patch — L0 parser fix plus how a parse error is reported.
 Context Budget: medium
