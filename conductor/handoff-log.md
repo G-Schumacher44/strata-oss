@@ -4,7 +4,7 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-25 — release/0.3.0 (version change and release notes for 0.3.0)
 
-Commit: pending
+Commit: 941911d
   (Latest implementation commit; the PR squash-merges.)
 Conductor Mode: Patch — version fields and changelog, no code change.
 Context Budget: small
