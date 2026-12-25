@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from strata_lookml.errors import InvalidInput
 from strata_lookml.ir.types import IRGraph, explore_key
 from strata_lookml.l1.coverage import coverage_notes, finding_gaps, fully_checked
 from strata_lookml.safe_paths import check_write_destination
@@ -105,13 +106,17 @@ def _integrity_records(graph: IRGraph) -> list[dict[str, Any]]:
     for error in graph.metadata.get("resolution_errors", []):
         subject = error.get("name") or "\u2192".join(error.get("chain", []))
         reason = error["type"].replace("_", " ")
-        # A missing extends target is cited where it is extended. A cycle has no one place, so
-        # no subject node, file or line: None rather than a guess.
+        message = f"{error['kind']} {reason}: {subject}"
+        if error.get("detail"):
+            at = f"line {error['source_line']}: " if error.get("source_line") else ""
+            message += f" ({at}{error['detail']})"
+        # A missing extends target is cited where it is extended, a parse error where it is. A
+        # cycle has no one place, so no subject node, file or line: None rather than a guess.
         records.append(
             {
                 "category": INTEGRITY,
                 "id": f"resolution:{error['kind']}:{error['type']}:{subject}",
-                "message": f"{error['kind']} {reason}: {subject}",
+                "message": message,
                 "label": f"{subject}: {reason}",
                 "subject_id": None,
                 "source_file": error.get("source_file"),
@@ -343,8 +348,20 @@ def write_baseline(graph: IRGraph, path: Path) -> int:
 
     Refuses (`InvalidInput`, before any write) a symlink, a LookML-suffixed path, a directory,
     or an existing file that is not a prior baseline (`safe_paths.check_write_destination`).
-    Returns the id count.
+    Also refuses while a file cannot be read: what that file uses looks unused until it is fixed,
+    and a baseline would go on hiding it. Returns the id count.
     """
+    unread = [
+        str(error["name"])
+        for error in graph.metadata.get("resolution_errors", [])
+        if error["type"] == "parse_error"
+    ]
+    if unread:
+        raise InvalidInput(
+            f"no baseline written: {len(unread)} file(s) could not be read ({', '.join(unread[:3])}"
+            f"{', ...' if len(unread) > 3 else ''}), so findings may be false.",
+            hint="Fix the files `strata check` names, then write the baseline.",
+        )
     target = check_write_destination(path, what="baseline", is_ours=_is_baseline)
     document = baseline_document(graph)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".strata-baseline-")

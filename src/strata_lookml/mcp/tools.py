@@ -9,11 +9,11 @@ from typing import Any
 
 from strata_lookml.errors import InvalidInput, NotFound
 from strata_lookml.identifiers import resolve_explore, resolve_field, resolve_table
-from strata_lookml.ir.types import IRGraph, explore_id, explore_key
+from strata_lookml.ir.types import IRGraph, IRNode, explore_id, explore_key
 from strata_lookml.l1.enrich import (
     analysis_coverage,
-    direct_view_consumers,
     evidence_facts,
+    table_consumers,
     view_consumer_map,
 )
 from strata_lookml.l1.types import project_pdt_records
@@ -99,7 +99,12 @@ def strata_list_orphans(graph: IRGraph, kind: str = "all") -> list[dict[str, Any
 
 def strata_explore_deps(graph: IRGraph, explore: str, model: str | None = None) -> dict[str, Any]:
     model, explore = resolve_explore(graph, explore, model)
-    node = graph.nodes[explore_id(model, explore)]
+    return explore_node_deps(graph, graph.nodes[explore_id(model, explore)])
+
+
+def explore_node_deps(graph: IRGraph, node: IRNode) -> dict[str, Any]:
+    """`strata_explore_deps` for a node already in hand: no name to resolve, so an explore no
+    model includes is never mistaken for a same-named one that a model has."""
     joins = [
         {
             "name": join["name"],
@@ -113,8 +118,8 @@ def strata_explore_deps(graph: IRGraph, explore: str, model: str | None = None) 
         _field_count_for_view(graph, view_name) for view_name in view_names if view_name
     )
     return {
-        "model": model,
-        "explore": explore,
+        "model": node.attrs.get("model", ""),
+        "explore": node.name,
         "base_view": node.attrs.get("base_view"),
         "joins": joins,
         "resolution_chain": node.attrs.get("resolution_chain", []),
@@ -241,12 +246,9 @@ def strata_impact(graph: IRGraph, physical_table: str) -> dict[str, Any]:
 
     explores: set[str] = set()
     fields: set[str] = set()
+    consumers = table_consumers(graph)
     for view in views:
-        for edge in edges_by_target.get(f"view:{view}", []):
-            if edge.relation in {"explore→base_view", "explore→joined_view"}:
-                node = graph.get_node(edge.source)
-                if node:
-                    explores.add(explore_key(node.attrs.get("model", ""), node.name))
+        explores.update(consumers.get(view, []))
         prefix = f"field:{view}."
         fields.update(
             node_id.removeprefix("field:") for node_id in graph.nodes if node_id.startswith(prefix)
@@ -628,7 +630,7 @@ def strata_object(
             upstream = {
                 "physical_table": _edge_targets(graph, node.id, "pdt→upstream", "physical_table:")
             }
-            downstream = {"explore": direct_view_consumers(graph).get(name, [])}
+            downstream = {"explore": table_consumers(graph).get(name, [])}
             ledger = graph.metadata.get("l1", {}).get("pdt_ledger", [])
             details = {"ledger": next((r for r in ledger if r.get("view") == name), None)}
 

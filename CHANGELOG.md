@@ -8,6 +8,40 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ### Fixed
 
+- The LookML parser reads several properties on one line. An unquoted value ran to the end of its line, so
+  `dimension: sku { type: yesno hidden: yes }` had the type `yesno hidden: yes`, and the same line with a
+  `sql:` stopped every command with a traceback. A trailing `# comment` is no longer part of the value.
+- Comments inside a list (`extends: [a, # why`) are skipped. They were read as items, which failed the gate
+  with a missing `extends` target, and an apostrophe in one stopped the run.
+- `expression_custom_filter` is read to its `;;`, and a value or an opening brace may stand on the line after its
+  name.
+- A file with a brace that does not pair up, or a value with no closing `;;` before the end of the file, is
+  reported as unreadable. What followed was dropped without a word, and the gate passed.
+- One file that cannot be parsed no longer stops the analysis. `strata check` still fails, now with an
+  integrity finding that names the file, line and reason, and the rest of the repo is analysed. Until that
+  file is fixed, each unused-view reason says how many files could not be read, and `strata check
+  --write-baseline` writes nothing.
+- A view is no longer reported as unused, nor its stored table as an unused or zombie PDT, when it is used in
+  one of these ways: as an explore's `view_name`; through `${view.SQL_TABLE_NAME}` in the SQL of a view that is
+  itself used; through `extends` inside a refinement (which also merges the parent's fields now); as the
+  explore a native derived table is built from (`explore_source`); or by a refinement of an explore or view
+  that an imported project declares. An explore that feeds a derived table somebody queries is no longer dead.
+- `strata query impact` and `strata query scope` list the explores that read a table or view through
+  `${view.SQL_TABLE_NAME}` or `explore_source`, not only those that name the view.
+- `sql_table_name: ${view.SQL_TABLE_NAME} ;;` no longer adds a warehouse table of that name to the graph, where
+  drift reported it as missing.
+- The workbench graph draws the two new links: "SQL reads the view's table" and "built from an explore".
+- Explores declared outside a model file belong to the models that include that file. Strata now follows
+  `include` (relative and `/` paths, `*` and `**`, a missing `.lkml`, includes inside included files), so an
+  explore in `stock.explore.lkml` or a view file becomes `model.stock` for each including model, with that
+  model's usage. Before, it had no model, so its usage was never found: it was always dead, and its views and
+  stored tables with it. It now has a workbench page too. A refinement in an included file reaches only the
+  models that include the file.
+- Finding ids of such explores now carry the model (`dead:explore:stock.stock`, was `dead:explore:.stock`). A
+  `strata check` baseline that lists the old ids needs writing again.
+- An explore in a file no model includes is not called dead. `strata check` names it in a note, as not checked.
+- `strata check` no longer stops with "explore name is ambiguous" when a file no model includes declares an
+  explore that a model also has.
 - A check that did not run is no longer shown as one that found nothing. `strata findings`, `strata diff`
   and the workbench's Findings page name the categories that were not checked and why. Without content
   references, a dead explore or zombie PDT that is no longer listed counts as not checked, not as fixed.

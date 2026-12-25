@@ -27,8 +27,8 @@ strata check \
   --schema-fixture /path/to/schema_facts.json
 ```
 
-Fails (exit 1) on integrity only by default: missing repo or no `.lkml`, unresolved `extends`,
-a verdict that breaks the evidence contract. Findings are counted; `--fail-on` makes them fail:
+Fails (exit 1) on integrity only by default: missing repo or no `.lkml`, a file that cannot be
+parsed (named with its line; the rest is still analysed), unresolved `extends`, a verdict that breaks the evidence contract. Findings are counted; `--fail-on` makes them fail:
 
 ```bash
 strata check --repo . --schema-fixture schema_facts.json --fail-on drift
@@ -38,7 +38,7 @@ strata check --repo . --usage-fixture usage_facts.json --fail-on dead-code,zombi
 `--fail-on` takes `orphan-view`, `unresolved` (both need no facts), `dead-code`, `unused-pdt`, `zombie-pdt`, `drift`, `all` or `none`. A
 category without its fixture is a usage error (exit 2). `--json` prints
 `{passed, failures: [{category, id, message}], counts, notes}`; `notes` says what a loaded check
-could not cover.
+could not cover, such as explores in files no model includes.
 
 ### Build IR cache (so MCP server loads instantly)
 ```bash

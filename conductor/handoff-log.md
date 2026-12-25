@@ -9,7 +9,7 @@ Commit: 1ebdd52
 Conductor Mode: Patch — coverage reporting across the gate, findings, diff, outputs and the workbench.
 Context Budget: medium
 Context Loaded: AGENTS.md, handoff-log, l1/{enrich,fixtures,schema,provider,types}.py, gate.py, triage.py, diff.py, outputs/, cli/{check,diff,findings}.py, workbench findings and overview, docs/{runbook,cli-guide}.md.
-Exact Next Steps: twin gate on the draft PR, then operator review. Merge order with the other four fixes for the 0.2.0 reading problems (fix/parse-one-line-lookml, fix/view-usage-edges, fix/explores-in-included-files, fix/say-not-checked, fix/impact-scope-complete, in that order): each stands alone on main, but all five edit this log and the changelog, and some touch the same functions, so every one after the first needs a small merge. For review: G16 (a dead-code id that is gone counts as fixed) now needs content references; without them it is `not_checked`, because explores were not checked at all. Follow-up: loading imported projects is not part of this.
+Exact Next Steps: merge fix/impact-scope-complete, after a small merge with main. For review: G16 (a dead-code id that is gone counts as fixed) now needs content references; without them it is `not_checked`, because explores were not checked at all. Follow-up: loading imported projects is not part of this.
 
 ### What changed
 

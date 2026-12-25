@@ -309,8 +309,8 @@ strata check --repo . --usage-fixture usage_facts.json --schema-fixture schema_f
 ```
 
 No Looker instance, no credentials, no flaky API calls. By default the gate fails only on
-integrity: a missing repo or no `.lkml` files, an unresolved `extends` (missing target or
-cycle), or a verdict that breaks the evidence contract. Dead code, unused and zombie PDTs, and
+integrity: a missing repo or no `.lkml` files, a file that cannot be parsed (the rest is still
+analysed), an unresolved `extends` (missing target or cycle), or a verdict that breaks the evidence contract. Dead code, unused and zombie PDTs, and
 schema drift are counted and printed; add `--fail-on` to make any of them fail the build:
 
 ```bash

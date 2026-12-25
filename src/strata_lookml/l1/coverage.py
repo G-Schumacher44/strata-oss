@@ -62,6 +62,17 @@ def coverage_notes(graph: IRGraph) -> list[str]:
             "dead-code covers unused views only: explores were not checked, because the usage "
             "facts have no content_references"
         )
+    loose = sorted(
+        f"{n.name} ({n.source_file})"
+        for n in graph.nodes_by_kind("explore")
+        if not n.attrs.get("model")
+    )
+    if loose and "dead_code" in graph.metadata.get("l1", {}):
+        shown = ", ".join(loose[:5]) + (f" and {len(loose) - 5} more" if len(loose) > 5 else "")
+        notes.append(
+            f"usage not checked for {len(loose)} explore(s) in files no model includes, nor for "
+            f"what only they use: {shown}"
+        )
     imported = graph.metadata.get("imported_projects", [])
     missing = Counter(item["relation"] for item in graph.metadata.get("unresolved", []))
     if imported and missing:

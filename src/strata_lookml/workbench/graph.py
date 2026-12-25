@@ -35,6 +35,8 @@ EDGE_PALETTE = {
     "explore→joined_view": "#6d7c91",
     "view→physical_table": "#55637a",
     "view→pdt": "#eaa53f",
+    "view→sql_table_ref": "#8d7bb8",
+    "view→explore_source": "#5f9ea0",
 }
 
 
@@ -149,13 +151,11 @@ def build_graph_data(graph: IRGraph) -> dict[str, Any]:
             extra["pdt_dependencies"] = sorted(
                 {view_pdt[v] for v in views_for_explore if v in view_pdt}
             )
-            extra["status"] = "dead" if is_dead else "active" if usage_loaded else "unknown"
+            # Usage is recorded per model, so an explore no model includes was not checked either.
+            checked = usage_loaded and bool(model)
+            extra["status"] = "dead" if is_dead else "active" if checked else "unknown"
             color = NODE_PALETTE[
-                "explore_dead"
-                if is_dead
-                else "explore_active"
-                if usage_loaded
-                else "explore_unknown"
+                "explore_dead" if is_dead else "explore_active" if checked else "explore_unknown"
             ]
             shape = "ellipse"
             # Demand reads as size, capped so a heavy explore can't crowd its rank.
@@ -186,12 +186,9 @@ def build_graph_data(graph: IRGraph) -> dict[str, Any]:
         elif node.kind == "view":
             referencing = view_explores.get(node.name, [])
             # Zombie view: structurally referenced (unlike a true orphan) but every
-            # referencing explore is itself dead — alive wiring, dead demand.
-            is_zombie_view = (
-                not is_orphan_struct
-                and bool(referencing)
-                and all(k in dead_explore_keys for k in referencing)
-            )
+            # referencing explore is itself dead — alive wiring, dead demand. The register's
+            # verdict, which also knows the uses no explore in the graph shows.
+            is_zombie_view = not is_orphan_struct and node.name in dead_view_names
             view_status = (
                 "orphaned" if is_orphan_struct else "zombie_view" if is_zombie_view else "active"
             )
@@ -238,12 +235,7 @@ def build_graph_data(graph: IRGraph) -> dict[str, Any]:
     edges = []
     seen = set()
     for edge in graph.edges:
-        if edge.relation not in {
-            "explore→base_view",
-            "explore→joined_view",
-            "view→physical_table",
-            "view→pdt",
-        }:
+        if edge.relation not in EDGE_PALETTE:
             continue
         edge_key = (edge.source, edge.target, edge.relation)
         if edge_key in seen:
@@ -251,15 +243,6 @@ def build_graph_data(graph: IRGraph) -> dict[str, Any]:
         seen.add(edge_key)
         if edge.source not in graph.nodes or edge.target not in graph.nodes:
             continue
-        src = graph.nodes[edge.source]
-        tgt = graph.nodes[edge.target]
-        if src.kind not in {"explore", "view", "pdt"} or tgt.kind not in {
-            "view",
-            "physical_table",
-            "pdt",
-        }:
-            continue
-
         edges.append(
             {
                 "data": {
@@ -299,6 +282,8 @@ EDGE_LEGEND = {
     "explore→joined_view": "joined view",
     "view→physical_table": "sql_table_name",
     "view→pdt": "derived table",
+    "view→sql_table_ref": "SQL reads the view's table",
+    "view→explore_source": "built from an explore",
 }
 
 # Ring names, in the order the cap keeps them: the focus, then one hop each way, then the
