@@ -148,7 +148,8 @@ def findings(
     The same rows the workbench shows. `lines` prints one finding per line as
     `file:line: [category] label — message (id)`: the shape fzf filters and vim's
     quickfix list parses (`%f:%l:%m`). A finding with no file (an integrity failure, a
-    finding already fixed) prints `-:0:` instead. `json` is a list of row objects.
+    finding already fixed) prints `-:0:` instead. `json` is a list of row objects. Every
+    format names the checks that did not run on stderr.
 
     \b
     $ strata findings --repo tests/lookml/enterprise_mono --usage-fixture usage.json --format lines
@@ -168,6 +169,7 @@ def findings(
             baseline = load_baseline(Path(baseline_path))
         except BaselineError as exc:
             raise click.UsageError(str(exc)) from exc
+    from strata_lookml.l1.coverage import coverage_notes, finding_gaps, gaps_text
     from strata_lookml.triage import triage_rows
 
     graph, store = _open(repo, usage_fixture, schema_fixture)
@@ -195,6 +197,14 @@ def findings(
         click.echo(f"{len(rows)} finding(s)", err=True)
     else:
         click.echo(f"No {'' if status == 'all' else status + ' '}findings.", err=True)
+    # On stderr in every format: an empty list is not a clean result when a check did not run.
+    if gaps := gaps_text(finding_gaps(graph)):
+        click.secho(f"Not checked: {gaps}", fg="yellow", err=True)
+    for note in coverage_notes(graph):
+        click.secho(f"NOTE {note}", fg="yellow", err=True)
+    if category == "orphan-view" and "dead_code" in graph.metadata.get("l1", {}):
+        note = "with usage facts, unused views are in the dead-code category"
+        click.secho(f"NOTE {note}", fg="yellow", err=True)
 
 
 def _expand_ids(ids: tuple[str, ...]) -> list[str]:

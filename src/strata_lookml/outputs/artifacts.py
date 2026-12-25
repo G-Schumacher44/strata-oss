@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from strata_lookml.ir.types import IRGraph
+from strata_lookml.l1.coverage import coverage_notes, finding_gaps
+from strata_lookml.l1.enrich import analysis_coverage
 from strata_lookml.mcp.tools import strata_impact, strata_usage_summary, strata_validation_scope
 from strata_lookml.safe_paths import write_text_no_follow
 
@@ -16,7 +18,11 @@ OUTPUT_MARKER = ".strata-output"
 
 
 def build_artifacts(graph: IRGraph) -> dict[str, Any]:
+    """Every artifact by name. One whose check did not run is None (`null` in its file), never
+    an empty list, which means the check ran and found nothing."""
     l1 = graph.metadata.get("l1", {})
+    ran = analysis_coverage(graph)
+    gaps = finding_gaps(graph)
     catalog = [
         {
             "id": node.id,
@@ -30,13 +36,21 @@ def build_artifacts(graph: IRGraph) -> dict[str, Any]:
     ]
     return {
         "catalog": catalog,
-        "dead_code_register": l1.get("dead_code", []),
-        "pdt_ledger": l1.get("pdt_ledger", []),
-        "schema_drift": l1.get("schema_drift", []),
-        "cleanup_roadmap": cleanup_roadmap(l1),
+        "dead_code_register": l1["dead_code"] if ran["usage"] else None,
+        "pdt_ledger": l1["pdt_ledger"] if ran["usage"] else None,
+        "schema_drift": l1["schema_drift"] if ran["schema"] else None,
+        # Built from every check: an empty one is "nothing to clean up" only when all of them ran.
+        "cleanup_roadmap": cleanup_roadmap(l1) or (None if gaps.keys() - {"unresolved"} else []),
+        "not_loaded": [
+            item for key in ("unresolved", "not_loaded") for item in graph.metadata.get(key, [])
+        ],
         "migration_impact": _migration_impact(graph),
         "validation_scope": _validation_scope(graph),
-        "usage_summary": strata_usage_summary(graph),
+        "usage_summary": {
+            **strata_usage_summary(graph),
+            "not_checked": gaps,
+            "notes": coverage_notes(graph),
+        },
     }
 
 

@@ -2,6 +2,93 @@
 
 Older handoff blocks moved out of the thin active log (`handoff-log.md` keeps the current block only — conductor/AGENTS.md).
 
+## Date: 2026-12-25 — fix/say-not-checked (a check that did not run says so)
+
+Commit: efa279d
+  (Latest implementation commit; the PR squash-merges.)
+Conductor Mode: Patch — coverage reporting across the gate, findings, diff, outputs and the workbench.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, l1/{enrich,fixtures,schema,provider,types}.py, gate.py, triage.py, diff.py, outputs/, cli/{check,diff,findings}.py, workbench findings and overview, docs/{runbook,cli-guide}.md.
+Exact Next Steps: merge fix/impact-scope-complete, after a small merge with main. For review: G16 (a dead-code id that is gone counts as fixed) now needs content references; without them it is `not_checked`, because explores were not checked at all. Follow-up: loading imported projects is not part of this.
+
+### What changed
+
+- `l1/coverage.py` (new) is the one source for what was not checked and why; `strata check`, `findings`, `diff`, `outputs`, triage and the workbench read it.
+- New opt-in categories, both without facts: `orphan-view` (same ids as `dead-code`, which takes them over once usage facts load) and `unresolved` (a view or explore that is named but not declared).
+- Where a model includes `//project/...`, the undeclared names it reads are "not loaded" (`not_loaded.json`), a missing `extends` target included. Other models, and files no model includes, are not excused. An acknowledged failure that turns into "not loaded" is `not_checked`, not fixed. Explore refinements are looked up per model.
+- `l1/fixtures.py` validates usage facts: misspelled or missing sections and wrong types are errors. Whole floats and numeric content ids are accepted.
+- An artifact whose check did not run is `null`. `strata diff` does not call a finding fixed when the head was not checked for it.
+
+### Gates
+
+pytest 851 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+
+## Date: 2026-12-25 — fix/explores-in-included-files (explores in included files belong to the models that include them)
+
+Commit: 1954469
+  (Latest implementation commit; the PR squash-merges.)
+Conductor Mode: Patch — resolver: `include` is followed for explores.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, ir/{resolver,parser,store}.py, l1/enrich.py, gate.py, synthesis/slices.py, mcp/tools.py, workbench/graph.py, Looker's `include` reference.
+Exact Next Steps: merge fix/say-not-checked and fix/impact-scope-complete in that order; each needs a small merge with main first. Follow-up: views stay one global namespace (two models that include different views of one name still share one node).
+
+### What changed
+
+- `ir/includes.py` (new): `files_by_model` resolves relative and `/` paths, `*`, `**`, a missing `.lkml` and nested includes. The root of a `/` path is the nearest folder with a `manifest.lkml`, else the repo root.
+- `_resolve_explores` gives each model the explores and refinements of every file it includes. An explore in a file no model includes stays model-less.
+- A model-less explore is never dead, shows as unknown in the workbench graph, and `strata check` names it in `notes` (new key in `--json`).
+- `explore_node_deps` reads a node directly, so a model-less explore no longer stops the gate as an ambiguous name.
+- `IR_FORMAT` 3.
+
+### Gates
+
+pytest 796 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+
+## Date: 2026-12-25 — fix/view-usage-edges (every way a view is used counts before it is called unused)
+
+Commit: 93489e5
+  (Latest implementation commit; the PR squash-merges.)
+Conductor Mode: Patch — resolver, L1 enrichment and its consumers.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, ir/{resolver,types,store}.py, l1/enrich.py, mcp/tools.py, validation.py, workbench/graph.py, tests on orphans, zombies and the PDT ledger.
+Exact Next Steps: merge fix/explores-in-included-files, fix/say-not-checked and fix/impact-scope-complete in that order; each needs a small merge with main first. Follow-up: an explore that only other explores extend is still called dead when nobody queries it by name.
+
+### What changed
+
+- `ir/lineage.py` (new) is the one walk over use edges. The orphan check, the dead-code register, the PDT ledger, impact and scope all read it.
+- The resolver emits `view→sql_table_ref`, `explore→sql_table_ref` and `view→explore_source`; an explore's base view is `from`, else `view_name`, else its name; `extends` in a refinement adds a parent (a second plain declaration of a name does not).
+- An `explore_source` means the explore of the querying model when there is one, else every explore of that name.
+- Refinements of objects the repo does not declare (an imported project's) count as uses: `graph.metadata["used_by_imported"]`. Each use keeps the model of its refinement, and a view it extends counts for its SQL, not its table.
+- `table_consumers` replaces `direct_view_consumers`: whose own table is read, so inherited consumers still do not hide an unused parent PDT.
+- The workbench graph takes zombie views from the register instead of deriving them again.
+- `IR_FORMAT` 3.
+
+### Gates
+
+pytest 807 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+
+## Date: 2026-12-25 — fix/parse-one-line-lookml (LookML parser: one-line properties, comments in lists, unreadable files)
+
+Commit: a489ea9
+  (Latest implementation commit; the PR squash-merges.)
+Conductor Mode: Patch — L0 parser fix plus how a parse error is reported.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, ir/{parser,resolver,builder,store}.py, gate.py, cli/check.py, tests/{test_ir_parser,test_cli}.py.
+Exact Next Steps: twin gate on the draft PR, then operator review. Merge order with the other four fixes for the 0.2.0 reading problems (fix/parse-one-line-lookml, fix/view-usage-edges, fix/explores-in-included-files, fix/say-not-checked, fix/impact-scope-complete, in that order): each stands alone on main, but all five edit this log and the changelog, and some touch the same functions, so every one after the first needs a small merge. Follow-up: a `sql_table_name` with no `;;` still swallows text up to the next `;;` in the file; nothing in the text says where it should have ended.
+
+### What changed
+
+- `_raw_value` ends at whitespace, a brace, `#` or `;;` (was: end of line). A value, or the `{` of a named block, may start on a later line; `_skip_to_value` leaves a property with no value empty rather than taking the next key.
+- `_list` skips `#` comments. `expression_custom_filter` ends at `;;`.
+- Braces that do not pair up, and a `;;` value that runs to the end of the file, raise `LookMLParseError(source, detail, line)`. They used to drop content silently.
+- `parse_repo` records an unreadable file (`ParsedFile.error`, `error_line`) and goes on. `resolve_graph` turns it into a `parse_error` resolution error, so `strata check` still fails and names file, line and reason.
+- `write_baseline` refuses while a file is unreadable: what that file uses looks unused.
+- `IR_FORMAT` 3: caches from an older parser are rebuilt.
+
+### Gates
+
+pytest 794 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+
 ## Date: 2026-12-20 — bughunt/ghost-pdt-detection (PR #56: unmatched PDT builds scoped to the project)
 
 Commit: 3e7250c

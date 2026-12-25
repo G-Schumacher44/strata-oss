@@ -87,6 +87,8 @@ main ul { padding-left:18px; } main li a { font-family:var(--mono); font-size:12
 .pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text-2); white-space:nowrap; }
 .pill i { width:8px; height:8px; border-radius:2px; display:inline-block; flex:none; }
 .cat-dead-code i { background:var(--c-dead); }
+.cat-orphan-view i { background:transparent; border:2px solid var(--c-dead); }
+.cat-unresolved i { background:transparent; border:2px dashed var(--c-integrity); }
 .cat-zombie-pdt i { background:var(--c-zombie); transform:rotate(45deg) scale(.85); }
 .cat-unused-pdt i { background:var(--c-unused); transform:rotate(45deg) scale(.85); }
 .cat-drift i { background:transparent; border:2px solid var(--c-drift); border-radius:50%; }

@@ -15,11 +15,11 @@ from strata_lookml.identifiers import (
     resolve_field,
     resolve_table,
 )
-from strata_lookml.ir.types import IRGraph, explore_id, explore_key
+from strata_lookml.ir.types import IRGraph, IRNode, explore_id, explore_key
 from strata_lookml.l1.enrich import (
     analysis_coverage,
-    direct_view_consumers,
     evidence_facts,
+    table_consumers,
     view_consumer_map,
 )
 from strata_lookml.l1.types import project_pdt_records
@@ -55,6 +55,23 @@ def l1_list_envelope(graph: IRGraph, items: Sequence[Any], check: str) -> dict[s
     if not checked:
         extra["hint"] = _unchecked_hint([check])
     return list_envelope(items, **extra)
+
+
+_BUILDS_HINT = (
+    "The usage facts have no pdt_builds, so build counts and costs were not checked: 0 means "
+    "'not loaded', not 'no cost'."
+)
+
+
+def pdt_costs_envelope(graph: IRGraph) -> dict[str, Any]:
+    """The PDT ledger as a list envelope. It lists every PDT once usage facts are loaded, but
+    those may lack the build facts, so `builds_checked` says whether the costs are real."""
+    envelope = l1_list_envelope(graph, strata_pdt_costs(graph), "usage")
+    coverage = analysis_coverage(graph)
+    envelope["builds_checked"] = coverage["builds"]
+    if coverage["usage"] and not coverage["builds"]:
+        envelope["hint"] = _BUILDS_HINT
+    return envelope
 
 
 def strata_query_field(graph: IRGraph, view: str, field: str | None = None) -> dict[str, Any]:
@@ -96,7 +113,12 @@ def strata_list_orphans(graph: IRGraph, kind: str = "all") -> list[dict[str, Any
 
 def strata_explore_deps(graph: IRGraph, explore: str, model: str | None = None) -> dict[str, Any]:
     model, explore = resolve_explore(graph, explore, model)
-    node = graph.nodes[explore_id(model, explore)]
+    return explore_node_deps(graph, graph.nodes[explore_id(model, explore)])
+
+
+def explore_node_deps(graph: IRGraph, node: IRNode) -> dict[str, Any]:
+    """`strata_explore_deps` for a node already in hand: no name to resolve, so an explore no
+    model includes is never mistaken for a same-named one that a model has."""
     joins = [
         {
             "name": join["name"],
@@ -110,8 +132,8 @@ def strata_explore_deps(graph: IRGraph, explore: str, model: str | None = None) 
         _field_count_for_view(graph, view_name) for view_name in view_names if view_name
     )
     return {
-        "model": model,
-        "explore": explore,
+        "model": node.attrs.get("model", ""),
+        "explore": node.name,
         "base_view": node.attrs.get("base_view"),
         "joins": joins,
         "resolution_chain": node.attrs.get("resolution_chain", []),
@@ -158,6 +180,9 @@ def strata_usage_summary(graph: IRGraph) -> dict[str, Any]:
     coverage = analysis_coverage(graph)
     usage_checked = coverage["usage"]
     not_run = [name for name in ("usage", "schema") if not coverage[name]]
+    hints = [_unchecked_hint(not_run)] if not_run else []
+    if usage_checked and not coverage["builds"]:
+        hints.append(_BUILDS_HINT)
     return {
         # usage_checked / schema_checked say which L1 checks ran; a 0 count means "nothing found"
         # only when its check ran. has_l1 is DEPRECATED: it is true when ANY L1 data exists, so a
@@ -167,8 +192,11 @@ def strata_usage_summary(graph: IRGraph) -> dict[str, Any]:
         # False when usage ran but no content-reference facts were supplied: per-explore
         # dashboard/Look counts are then "not loaded", not 0.
         "content_checked": coverage["content"],
+        # False when usage ran but no PDT build facts were supplied: PDT counts are then 0
+        # because nothing was checked.
+        "builds_checked": coverage["builds"],
         "has_l1": bool(l1),
-        "hint": _unchecked_hint(not_run) if not_run else None,
+        "hint": " ".join(hints) or None,
         "period": l1.get("period"),
         # Explores with a usage row (kept for compatibility); not the resolved-explore total.
         "explore_count": len(usage),
@@ -232,12 +260,9 @@ def strata_impact(graph: IRGraph, physical_table: str) -> dict[str, Any]:
 
     explores: set[str] = set()
     fields: set[str] = set()
+    consumers = table_consumers(graph)
     for view in views:
-        for edge in edges_by_target.get(f"view:{view}", []):
-            if edge.relation in {"explore→base_view", "explore→joined_view"}:
-                node = graph.get_node(edge.source)
-                if node:
-                    explores.add(explore_key(node.attrs.get("model", ""), node.name))
+        explores.update(consumers.get(view, []))
         prefix = f"field:{view}."
         fields.update(
             node_id.removeprefix("field:") for node_id in graph.nodes if node_id.startswith(prefix)
@@ -627,7 +652,7 @@ def strata_object(
             upstream = {
                 "physical_table": _edge_targets(graph, node.id, "pdt→upstream", "physical_table:")
             }
-            downstream = {"explore": direct_view_consumers(graph).get(name, [])}
+            downstream = {"explore": table_consumers(graph).get(name, [])}
             ledger = graph.metadata.get("l1", {}).get("pdt_ledger", [])
             details = {"ledger": next((r for r in ledger if r.get("view") == name), None)}
 

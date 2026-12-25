@@ -85,7 +85,8 @@ def test_not_run_without_facts_never_zero() -> None:
     text = _text(_page(_wb(REPO, None, None)))
     assert text.count("Not run") >= 3 and "not run" in text
     assert "Usage checks: not run, load usage facts" in text
-    assert "objects, findings not run" in text and "0 findings" not in text
+    # The views nothing uses are found without facts; every other check says it did not run.
+    assert "objects, 2 findings" in text and " 0 findings" not in text
     for forbidden in ("0 dead", "are dead", "$0", "zombie or unused", "across 0"):
         assert forbidden not in text
     assert "<svg" not in _page(_wb(REPO, None, None)).split("<article")[1]

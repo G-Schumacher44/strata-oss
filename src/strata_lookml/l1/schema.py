@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from strata_lookml.ir.types import IRGraph
+from strata_lookml.l1.facts import bad_facts, read_facts
 from strata_lookml.l1.types import SchemaDriftRecord, SchemaTable
 
 TABLE_COLUMN_RE = re.compile(r"\$\{TABLE\}\.([A-Za-z_][A-Za-z0-9_]*)")
@@ -33,18 +33,15 @@ class FixtureSchemaProvider:
         self.path = Path(path)
 
     def tables(self) -> list[SchemaTable]:
-        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data = read_facts("schema", self.path, _HINT)
         return [_table_from_fact(self.path, item) for item in _tables_list(self.path, data)]
 
 
-def _bad_shape(path: Path, detail: str) -> Exception:
-    # Imported at raise time: errors.py pulls the MCP SDK into the L0 import graph.
-    from strata_lookml.errors import InvalidInput
+_HINT = 'expected {"tables": [{"name": "<table>", "columns": ["<column>", ...]}]}'
 
-    return InvalidInput(
-        f"schema facts {path} are malformed: {detail}",
-        hint='expected {"tables": [{"name": "<table>", "columns": ["<column>", ...]}]}',
-    )
+
+def _bad_shape(path: Path, detail: str) -> Exception:
+    return bad_facts("schema", path, detail, _HINT)
 
 
 def _tables_list(path: Path, data: object) -> list[object]:

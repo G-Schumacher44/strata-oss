@@ -10,6 +10,8 @@ from typing import Any
 
 import networkx as nx
 
+from strata_lookml.ir.includes import files_by_model
+from strata_lookml.ir.lineage import Lineage, explore_sources, is_sql_table_ref, sql_table_refs
 from strata_lookml.ir.types import IREdge, IRGraph, IRNode, explore_id
 
 FIELD_KEYS = ("dimension_group", "dimension", "measure", "filter", "parameter")
@@ -32,7 +34,7 @@ def resolve_graph(raw_graph: IRGraph) -> IRGraph:
         repo_path=raw_graph.repo_path,
         built_at=datetime.now(UTC).isoformat(),
         cache_path=raw_graph.cache_path,
-        metadata={"resolution_errors": [], "orphans": []},
+        metadata={"resolution_errors": _parse_errors(parsed_files), "orphans": []},
     )
     models = _collect_models(parsed_files)
     view_defs, view_refinements = _collect_declarations(parsed_files, "view")
@@ -45,7 +47,10 @@ def resolve_graph(raw_graph: IRGraph) -> IRGraph:
     _emit_models(resolved, models)
     _emit_views(resolved, resolved_views.objects)
     _emit_explores(resolved, models, resolved_explores.objects)
+    _emit_view_uses(resolved)
+    resolved.metadata["used_by_imported"] = _uses_by_imported(resolved, parsed_files)
     _mark_orphans(resolved)
+    _record_unresolved(resolved, parsed_files)
     return resolved
 
 
@@ -56,6 +61,22 @@ def build_resolved_graph(repo_path: str | Path) -> IRGraph:
     graph = resolve_graph(build_repo_graph(repo_path))
     attach_source_lines(graph)
     return graph
+
+
+def _parse_errors(parsed_files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One error per file the parser could not read: its content is missing from the graph."""
+    return [
+        {
+            "kind": "file",
+            "type": "parse_error",
+            "name": str(parsed["path"]),
+            "source_file": str(parsed["path"]),
+            "source_line": parsed.get("error_line"),
+            "detail": parsed["error"],
+        }
+        for parsed in parsed_files
+        if parsed.get("error")
+    ]
 
 
 class _ResolvedSet:
@@ -80,13 +101,15 @@ def _collect_models(parsed_files: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _collect_declarations(
-    parsed_files: list[dict[str, Any]], kind: str
+    parsed_files: list[dict[str, Any]], kind: str, model: str | None = None
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """(definitions, refinements) by name. `model` is the model the files are read for; without
+    it a declaration belongs to the model file it is in, or to none."""
     definitions: dict[str, dict[str, Any]] = {}
     refinements: dict[str, list[dict[str, Any]]] = {}
     for parsed in parsed_files:
-        model_name = ""
-        if parsed.get("file_type") == "model":
+        model_name = model or ""
+        if model is None and parsed.get("file_type") == "model":
             model_name = _model_name(parsed)
         for declaration in parsed.get("declarations", []):
             if declaration.get("kind") != kind:
@@ -98,8 +121,9 @@ def _collect_declarations(
                 "model": model_name,
                 "source_file": declaration["source_file"],
                 "body": copy.deepcopy(declaration.get("body", {})),
+                "refinement": bool(declaration.get("refinement")),
             }
-            if declaration.get("refinement"):
+            if record["refinement"]:
                 refinements.setdefault(name, []).append(record)
             elif name not in definitions:
                 definitions[name] = record
@@ -113,33 +137,46 @@ def _resolve_explores(parsed_files: list[dict[str, Any]]) -> _ResolvedSet:
 
     Looker names an explore `model.explore`, so two models may each declare `orders` and
     those are two explores (N9: keyed by name alone, the second became a refinement of the
-    first). Each model resolves its own explores, extends and refinements in its own
-    namespace. Explores declared outside a model file (an included `.explore.lkml`) form a
-    shared namespace every model falls back to for an `extends` base or a refinement target
-    it does not define itself; a refinement never reaches another model's explore. The IR
-    does not resolve includes, so a shared explore stays one model-less node, as before. An
-    `extends` base found in neither falls back to the one other model that defines it
-    (cross-model extends, which thelook and enterprise_mono exercise); a base two other
-    models define is ambiguous and stays a missing extends target. Each namespace resolves
-    only its own explores and the ancestors they reach, so a fallback explore it never
-    extends cannot add a resolution error.
+    first). Each model resolves, in its own namespace, the explores in its model file and in
+    every file it includes, with their extends and refinements. An explore in a file two
+    models include is therefore two explores, as in Looker, and a refinement reaches only the
+    models that include its file.
+
+    An explore in a file no model includes belongs to no model: it stays one model-less node,
+    and a refinement in such a file applies to every explore of its name. For an `extends`
+    base a model does not see, a model falls back to any non-model file, then to the one other
+    model whose file defines it (cross-model extends, which thelook and enterprise_mono
+    exercise); a base two other models define is ambiguous and stays a missing extends target.
+    Each namespace resolves only its own explores and the ancestors they reach, so a fallback
+    explore it never extends cannot add a resolution error.
     """
-    shared_defs, shared_refs = _collect_declarations(
-        [parsed for parsed in parsed_files if parsed.get("file_type") != "model"], "explore"
-    )
+    by_path = {str(parsed["path"]): parsed for parsed in parsed_files}
     by_model: dict[str, list[dict[str, Any]]] = {}
-    for parsed in parsed_files:
-        if parsed.get("file_type") == "model":
-            by_model.setdefault(_model_name(parsed), []).append(parsed)
+    seen_by_model: dict[str, dict[str, dict[str, Any]]] = {}
+    included: set[str] = set()
+    for model_path, reached in files_by_model(parsed_files).items():
+        model = _model_name(by_path[model_path])
+        by_model.setdefault(model, []).append(by_path[model_path])
+        seen_by_model.setdefault(model, {}).update((path, by_path[path]) for path in reached)
+        included.update(reached)
+
+    shared = [parsed for parsed in parsed_files if parsed.get("file_type") != "model"]
+    shared_defs, _ = _collect_declarations(shared, "explore")
+    loose_defs, loose_refs = _collect_declarations(
+        [parsed for parsed in shared if str(parsed["path"]) not in included], "explore"
+    )
     scopes: dict[str, tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]] = {}
     owners: dict[str, list[str]] = {}
     for model, files in sorted(by_model.items()):
-        defs, refs = _collect_declarations(files, "explore")
-        for name in sorted((set(refs) - set(defs)) & set(shared_defs)):
-            # Refines an included explore, not one this model defines.
-            shared_refs.setdefault(name, []).extend(refs.pop(name))
+        # Included files first: the model file's own declarations are applied on top of them.
+        defs, refs = _collect_declarations(
+            [*seen_by_model[model].values(), *files], "explore", model
+        )
+        for name in sorted((set(refs) - set(defs)) & set(loose_defs)):
+            # Refines an explore from a file no model includes, not one this model has.
+            loose_refs.setdefault(name, []).extend(refs.pop(name))
         scopes[model] = (defs, refs)
-        for name in defs:
+        for name in _collect_declarations(files, "explore")[0]:
             owners.setdefault(name, []).append(model)
 
     objects: dict[str, dict[str, Any]] = {}
@@ -165,21 +202,26 @@ def _resolve_explores(parsed_files: list[dict[str, Any]]) -> _ResolvedSet:
         for layer_defs, layer_refs in [*layers, (shared_defs, {}), (defs, refs)]:
             for name, record in layer_defs.items():
                 scope_defs[name] = record
-                scope_refs[name] = shared_refs.get(name, []) + layer_refs.get(name, [])
+                scope_refs[name] = loose_refs.get(name, []) + layer_refs.get(name, [])
         result = _resolve_named_objects(scope_defs, scope_refs, "explore", roots=set(defs))
         for name, obj in result.objects.items():
             if name in defs:
                 objects[explore_id(model, name)] = obj
         for error in result.errors:
             # A chain through a shared or another model's explore is found again per namespace.
-            key = (error["type"], error.get("name"), tuple(sorted(error.get("chain", []))))
+            key = (
+                error["type"],
+                error.get("name"),
+                error.get("extended_by"),
+                tuple(sorted(error.get("chain", []))),
+            )
             if key not in seen_errors:
                 seen_errors.add(key)
                 errors.append(error)
 
-    # The shared namespace resolves like a model's, with "" as its model: any explore exactly
-    # one model defines can be its extends base.
-    resolve_scope("", shared_defs, {})
+    # The explores of no model resolve like a model's, with "" as their model: any explore
+    # exactly one model defines can be an extends base.
+    resolve_scope("", loose_defs, {})
     for model, (defs, refs) in scopes.items():
         resolve_scope(model, defs, refs)
     # Emitted by name, then model: deterministic, and every same-named explore side by side.
@@ -202,8 +244,8 @@ def _resolve_named_objects(
     extends_graph = nx.DiGraph()
     for name, record in definitions.items():
         extends_graph.add_node(name)
-        for base in _as_list(record["body"].get("extends")):
-            extends_graph.add_edge(str(base), name)
+        for base in _extends(record, refinements.get(name, [])):
+            extends_graph.add_edge(base, name)
     if roots is not None:
         reached = set(roots).union(*(nx.ancestors(extends_graph, root) for root in roots))
         extends_graph = extends_graph.subgraph(reached).copy()
@@ -229,14 +271,23 @@ def _resolve_named_objects(
             return _empty_object(name, kind)
         record = definitions.get(name)
         if record is None:
-            errors.append({"kind": kind, "type": "missing_extends_target", "name": name})
+            error = {"kind": kind, "type": "missing_extends_target", "name": name}
+            if resolving:
+                child = definitions[resolving[-1]]
+                by = (
+                    f"view:{child['name']}"
+                    if kind == "view"
+                    else explore_id(child["model"], child["name"])
+                )
+                error |= {"extended_by": by, "source_file": child["source_file"]}
+            errors.append(error)
             return _empty_object(name, kind)
 
         resolving.append(name)
         body: dict[str, Any] = {}
         chain: list[str] = []
-        for base in _as_list(record["body"].get("extends")):
-            base_name = str(base)
+        bases = _extends(record, refinements.get(name, []))
+        for base_name in bases:
             parent = resolve_one(base_name)
             body = _merge_body(body, parent["body"])
             chain.extend(parent["resolution_chain"])
@@ -248,6 +299,8 @@ def _resolve_named_objects(
             body = _merge_body(body, refinement["body"])
             chain.append(f"+{name}")
             sources.append(refinement["source_file"])
+        if bases:
+            body["extends"] = bases
 
         resolving.pop()
         resolved[name] = {
@@ -277,6 +330,83 @@ def _resolve_named_objects(
             seen_cycle_keys.add(key)
         deduped.append(e)
     return _ResolvedSet(resolved, deduped)
+
+
+def _extends(record: dict[str, Any], refinements: list[dict[str, Any]]) -> list[str]:
+    """Every parent of an object. `extends` inside a refinement adds to the object's own list,
+    it does not replace it; two `extends` in one object arrive as a list of lists. A second plain
+    declaration of the same name (another model's, in one repo) is no refinement: its `extends`
+    is left out, or two valid views could read as a cycle."""
+    names: list[str] = []
+    for item in (record, *(r for r in refinements if r["refinement"])):
+        for base in _as_list(item["body"].get("extends")):
+            names.extend(str(name) for name in _as_list(base))
+    return _dedupe_keep_order(names)
+
+
+def _uses_by_imported(graph: IRGraph, parsed_files: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a refinement of a view or explore this repo does not declare (an imported project's)
+    uses: views whose table it reads and views it extends, each as [name, model of the
+    refinement], and explores (node ids). The refined object is not in the graph, so nothing
+    else records these uses."""
+    views: set[tuple[str, str]] = set()
+    parents: set[tuple[str, str]] = set()
+    explores: set[str] = set()
+    by_name: dict[str, dict[str, str]] = {}
+    for node in graph.nodes_by_kind("explore"):
+        by_name.setdefault(node.name, {})[node.attrs.get("model", "")] = node.id
+
+    def use_explore(name: str, model: str) -> None:
+        found = by_name.get(name, {})
+        explores.update([found[model]] if model in found else found.values())
+
+    for record in _imported_refinements(parsed_files):
+        body, model = record["body"], record["model"]
+        views.update((name, model) for name in sql_table_refs(body))
+        if record["kind"] == "view":
+            parents.update((name, model) for name in _extends(record, []))
+            for name in explore_sources(body):
+                use_explore(name, model)
+            continue
+        for name in _extends(record, []):
+            use_explore(name, model)
+        views.update((str(body[key]), model) for key in ("from", "view_name") if body.get(key))
+        views.update(
+            (str(join.get("from") or join["name"]), model)
+            for join in _as_list(body.get("join"))
+            if isinstance(join, dict) and join.get("name")
+        )
+    return {
+        "views": [list(use) for use in sorted(views)],
+        "parents": [list(use) for use in sorted(parents)],
+        "explores": sorted(explores),
+    }
+
+
+def _imported_refinements(parsed_files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The refinements whose target no file of this repo declares. Explores are looked up per
+    model: a refinement never reaches another model's explore of that name."""
+    view_defs, view_refs = _collect_declarations(parsed_files, "view")
+    all_defs, _ = _collect_declarations(parsed_files, "explore")
+    by_path = {str(parsed["path"]): parsed for parsed in parsed_files}
+    seen_by_model = files_by_model(parsed_files)
+    included = {path for reached in seen_by_model.values() for path in reached}
+    loose = [
+        parsed
+        for path, parsed in by_path.items()
+        if parsed.get("file_type") != "model" and path not in included
+    ]
+    loose_defs, loose_refs = _collect_declarations(loose, "explore")
+    found = [r for name, refs in view_refs.items() if name not in view_defs for r in refs]
+    found += [r for name, refs in loose_refs.items() if name not in all_defs for r in refs]
+    for model_path, reached in seen_by_model.items():
+        files = [by_path[path] for path in (*reached, model_path)]
+        defs, refs_by_name = _collect_declarations(
+            files, "explore", _model_name(by_path[model_path])
+        )
+        known = defs.keys() | loose_defs.keys()
+        found += [r for name, refs in refs_by_name.items() if name not in known for r in refs]
+    return found
 
 
 def _emit_models(graph: IRGraph, models: list[dict[str, Any]]) -> None:
@@ -338,6 +468,7 @@ def _emit_views(graph: IRGraph, views: dict[str, dict[str, Any]]) -> None:
         sql_table = body.get("sql_table_name")
         if sql_table:
             sql_table = _unquote_table_ref(str(sql_table).strip())
+        if sql_table and not is_sql_table_ref(sql_table):
             table_id = f"physical_table:{sql_table}"
             if table_id not in graph.nodes:
                 graph.add_node(IRNode(table_id, "physical_table", sql_table, view["source_file"]))
@@ -403,7 +534,8 @@ def _emit_explores(
         model = explore.get("model") or model_by_source.get(explore["source_file"], "")
         node_id = explore_id(model, explore["name"])
         body = explore["body"]
-        base_view = str(body.get("from") or explore["name"])
+        # `from` names the view; `view_name` does too, or renames it when `from` is also there.
+        base_view = str(body.get("from") or body.get("view_name") or explore["name"])
         joins = [
             join
             for join in _as_list(body.get("join"))
@@ -445,20 +577,118 @@ def _emit_explores(
             )
 
 
-def _mark_orphans(graph: IRGraph) -> None:
-    used_views: set[str] = set()
-    for edge in graph.edges:
-        if edge.relation in {"explore→base_view", "explore→joined_view"} and edge.target.startswith(
-            "view:"
-        ):
-            view_name = edge.target.removeprefix("view:")
-            used_views.add(view_name)
-            view = graph.nodes.get(edge.target)
-            if view:
-                used_views.update(
-                    item.lstrip("+") for item in view.attrs.get("resolution_chain", [])
-                )
+def _imported_projects(parsed_files: list[dict[str, Any]]) -> list[str]:
+    """The projects this repo includes files from (`include: "//project/..."`)."""
+    return sorted({project for parsed in parsed_files for project in _imports_of(parsed)})
 
+
+def _imports_of(parsed: dict[str, Any]) -> list[str]:
+    includes = _as_list(parsed.get("properties", {}).get("include"))
+    return [str(i)[2:].split("/", 1)[0] for i in includes if str(i).startswith("//")]
+
+
+def _reach_of_imports(parsed_files: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
+    """The files read next to an imported project's, and the names of the models that read one:
+    a name missing there may be declared in that project. Anywhere else it is simply missing."""
+    importing = {str(parsed["path"]) for parsed in parsed_files if _imports_of(parsed)}
+    by_path = {str(parsed["path"]): parsed for parsed in parsed_files}
+    files, models = set(importing), set()
+    for model_path, reached in files_by_model(parsed_files).items():
+        together = {model_path, *reached}
+        if together & importing:
+            files |= together
+            models.add(_model_name(by_path[model_path]))
+    return files, models
+
+
+def _record_unresolved(graph: IRGraph, parsed_files: list[dict[str, Any]]) -> None:
+    """Record every view or explore named in this repo but not declared in it: `unresolved`, or
+    `not_loaded` when it may be declared in a project that is included next to it, which Strata
+    does not load. A missing `extends` target of the second kind is not a resolution error.
+    """
+    files, models = _reach_of_imports(parsed_files)
+    unresolved: list[dict[str, Any]] = []
+    not_loaded: list[dict[str, Any]] = []
+
+    def add(relation: str, kind: str, name: str, by: str, source_file: str, model: str) -> None:
+        may_be_imported = model in models if model else source_file in files
+        (not_loaded if may_be_imported else unresolved).append(
+            {
+                "id": f"unresolved:{relation}:{by}:{name}",
+                "relation": relation,
+                "kind": kind,
+                "name": name,
+                "used_by": by,
+                "source_file": source_file,
+            }
+        )
+
+    errors = graph.metadata["resolution_errors"]
+    missing = [
+        e for e in errors if e["type"] == "missing_extends_target" and e.get("source_file") in files
+    ]
+    graph.metadata["resolution_errors"] = [e for e in errors if e not in missing]
+    for error in missing:
+        source_file = error["source_file"]
+        add("extends", error["kind"], error["name"], error["extended_by"], source_file, "")
+    for node in graph.nodes_by_kind("explore"):
+        body = node.attrs["body"]
+        if str(body.get("extension", "")) == "required":
+            continue  # a template: its base view may be the extending explore's to name
+        model = str(node.attrs.get("model", ""))
+        base = str(body.get("from") or body.get("view_name") or node.name)
+        if f"view:{base}" not in graph.nodes:
+            add("base_view", "view", base, node.id, node.source_file, model)
+        for join in node.attrs["joins"]:
+            view = str(join.get("from") or join["name"])
+            if f"view:{view}" not in graph.nodes:
+                add("join", "view", view, node.id, node.source_file, model)
+    refined = {
+        (r["kind"], r["name"], r["source_file"]) for r in _imported_refinements(parsed_files)
+    }
+    for kind, name, source_file in sorted(refined):
+        add("refinement", kind, name, source_file, source_file, "")
+    graph.metadata["imported_projects"] = _imported_projects(parsed_files)
+    graph.metadata["unresolved"] = unresolved
+    graph.metadata["not_loaded"] = not_loaded
+
+
+def _emit_view_uses(graph: IRGraph) -> None:
+    """The edges by which a view, or an explore's own SQL, reads another view's table."""
+    explores_by_name: dict[str, list[str]] = {}
+    for node in graph.nodes_by_kind("explore"):
+        explores_by_name.setdefault(node.name, []).append(node.id)
+        for name in sql_table_refs(node.attrs["body"]):
+            if f"view:{name}" in graph.nodes:
+                graph.add_edge(
+                    IREdge(node.id, f"view:{name}", "explore→sql_table_ref", node.source_file)
+                )
+    for node in graph.nodes_by_kind("view"):
+        body = node.attrs["body"]
+        for name in sql_table_refs(body):
+            if name != node.name and f"view:{name}" in graph.nodes:
+                graph.add_edge(
+                    IREdge(node.id, f"view:{name}", "view→sql_table_ref", node.source_file)
+                )
+        for name in explore_sources(body):
+            for explore in explores_by_name.get(name, []):
+                graph.add_edge(IREdge(node.id, explore, "view→explore_source", node.source_file))
+
+
+def _mark_orphans(graph: IRGraph) -> None:
+    lineage = Lineage(graph)
+    used_views = lineage.used_by_imported(ancestors=True).union(
+        *(
+            lineage.views_behind(views, graph.nodes[explore].attrs.get("model", ""))
+            for explore, views in lineage.explore_views.items()
+        )
+    )
+
+    reason = "view is not used as an explore base, join target, resolved ancestor, or by the SQL of a used view"
+    unread = sum(e["type"] == "parse_error" for e in graph.metadata["resolution_errors"])
+    if unread:
+        # The one use of this view may sit in a file that never made it into the graph.
+        reason += f" in the files that could be read ({unread} could not)"
     orphans: list[dict[str, Any]] = []
     for node in graph.nodes_by_kind("view"):
         if node.name not in used_views:
@@ -467,7 +697,7 @@ def _mark_orphans(graph: IRGraph) -> None:
                 "kind": node.kind,
                 "name": node.name,
                 "source_file": node.source_file,
-                "reason": "view is not used as an explore base, join target, or resolved ancestor",
+                "reason": reason,
             }
             orphans.append(orphan)
             graph.nodes[node.id] = IRNode(

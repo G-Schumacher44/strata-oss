@@ -102,9 +102,9 @@ def main():
             drift_file = out_dir / "schema_drift.json"
 
             with open(dead_code_file) as f:
-                dead_code = json.load(f)
+                dead_code = json.load(f) or []
             with open(drift_file) as f:
-                drift = json.load(f)
+                drift = json.load(f) or []
 
             dead_count = len(dead_code)
             drift_count = len(drift)

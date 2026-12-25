@@ -9,7 +9,7 @@ Commit: 384b6b8
 Conductor Mode: Patch — resolver, validation scope and field lookups.
 Context Budget: medium
 Context Loaded: AGENTS.md, handoff-log, ir/{resolver,parser,store}.py, identifiers.py, validation.py, mcp/{tools,server}.py, cli/query.py, l1/schema.py, outputs/pr_report.py, scripts/pr_comment.py, Looker's `dimension_group` reference.
-Exact Next Steps: twin gate on the draft PR, then operator review. Merge order with the other four fixes for the 0.2.0 reading problems (fix/parse-one-line-lookml, fix/view-usage-edges, fix/explores-in-included-files, fix/say-not-checked, fix/impact-scope-complete, in that order): each stands alone on main, but all five edit this log and the changelog, and some touch the same functions, so every one after the first needs a small merge. Follow-up: words after FROM or JOIN in SQL comments and strings are still read as tables. A dimension and a dimension group of the same name share one field id, and the dimension wins.
+Exact Next Steps: all five fixes for the 0.2.0 reading problems are on main once this merges. A 0.3.0 release (the changelog lists changed JSON and ids) is the operator's call. Follow-up: words after FROM or JOIN in SQL comments and strings are still read as tables. A dimension and a dimension group of the same name share one field id, and the dimension wins.
 
 ### What changed
 

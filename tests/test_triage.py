@@ -116,9 +116,10 @@ def test_unchecked_category_is_not_checked_never_fixed(graph, ids):
     assert "first_absent_at" not in _store(no_schema).snapshot()["ids"][ids["s1"]]
 
 
-def test_dead_code_is_fixed_on_usage_alone(graph, ids, tmp_path):
-    """Per-category coverage: dead-code (and the PDT categories) need usage, drift needs schema;
-    content references (G16) feed dead code but never gate "fixed" on their own."""
+def test_dead_code_is_fixed_only_when_explores_were_checked(graph, ids, tmp_path):
+    """Per-category coverage: dead-code needs usage, drift needs schema. Without content
+    references no explore is checked for being dead, so a dead-code id that is no longer listed
+    is not "fixed": it would come back with the next complete facts file."""
     usage = json.loads((FIXTURES / "enterprise_usage_facts.json").read_text(encoding="utf-8"))
     del usage["content_references"]
     no_content = tmp_path / "usage_no_content.json"
@@ -130,10 +131,14 @@ def test_dead_code_is_fixed_on_usage_alone(graph, ids, tmp_path):
         "usage": True,
         "schema": False,
         "content": False,
+        "builds": True,
     }
     rows = _statuses(_without(without_content, ids["d1"]))
-    assert rows[ids["d1"]].status == "fixed"
+    assert rows[ids["d1"]].status == "not_checked"
     assert rows[ids["s1"]].status == "not_checked"
+
+    with_content = build_graph(REPO, FIXTURES / "enterprise_usage_facts.json", None)
+    assert _statuses(_without(with_content, ids["d1"]))[ids["d1"]].status == "fixed"
 
 
 def test_rows_need_the_graph_the_store_was_opened_on(graph, ids):

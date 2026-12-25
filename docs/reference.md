@@ -176,11 +176,11 @@ Gate a LookML repo in CI: exit 0 pass, 1 gate failed, 2 usage error.
 - `--repo TEXT` — env `STRATA_REPO_PATH` — Path to LookML repo (defaults to cwd)
 - `--usage-fixture TEXT` — env `STRATA_USAGE_FIXTURE` — Usage facts JSON — explore query counts and PDT build costs.
 - `--schema-fixture TEXT` — env `STRATA_SCHEMA_FIXTURE` — Schema facts JSON — warehouse column inventory for drift detection.
-- `--fail-on CATEGORIES` — default `none` — Comma-separated finding categories that also fail the gate: dead-code, unused-pdt, zombie-pdt, drift; or all / none. dead-code and the PDT categories need --usage-fixture; drift needs --schema-fixture.
+- `--fail-on CATEGORIES` — default `none` — Comma-separated finding categories that also fail the gate: orphan-view, unresolved, dead-code, unused-pdt, zombie-pdt, drift; or all / none. dead-code and the PDT categories need --usage-fixture; drift needs --schema-fixture.
 - `--baseline FILE` — Baseline file: known finding ids are ignored, so only NEW findings fail --fail-on.
 - `--write-baseline FILE` — Write the current findings' ids to this baseline file (sorted JSON), then gate.
 - `--workbench-url TEXT` — Workbench base URL (http(s)://… or an export .html; else STRATA_WORKBENCH_URL / config workbench_url): each failure gets a link to its finding page. No base, no links.
-- `--json` — flag — Print {passed, failures, counts, source?} as JSON
+- `--json` — flag — Print {passed, failures, counts, notes, source?} as JSON
 
 ### `strata clean`
 
@@ -253,7 +253,7 @@ Which findings does a branch introduce or fix? Exit 0, or 1 with --fail-on-new.
 - `--usage-fixture TEXT` — env `STRATA_USAGE_FIXTURE` — Production usage facts JSON, applied to both sides.
 - `--schema-fixture TEXT` — env `STRATA_SCHEMA_FIXTURE` — Schema facts JSON, applied to both sides.
 - `--fail-on-new` — flag — Exit 1 if the head introduces any new finding (CI use).
-- `--json` — flag — Print {base, head, new, fixed, unchanged_count}
+- `--json` — flag — Print {base, head, new, fixed, unchanged_count, not_checked, notes}
 
 ### `strata findings`
 
@@ -266,7 +266,7 @@ List findings with their triage status (new by default).
 - `--schema-fixture TEXT` — env `STRATA_SCHEMA_FIXTURE` — Schema facts JSON — warehouse column inventory for drift detection.
 - `--baseline FILE` — Baseline file (as for `strata check`): its ids show as baselined.
 - `--status [new|acknowledged|baselined|fixed|not_checked|all]` — default `new` — Only rows in this status.
-- `--category [integrity|dead-code|unused-pdt|zombie-pdt|drift]` — Only rows in this finding category.
+- `--category [integrity|orphan-view|unresolved|dead-code|unused-pdt|zombie-pdt|drift]` — Only rows in this finding category.
 - `--workbench-url TEXT` — Workbench base URL (http(s)://… or an export .html; else STRATA_WORKBENCH_URL / config workbench_url): each row gets a link to its finding page. No base, no links.
 - `--format [table|lines|json]` — default `table` — table for people; lines for fzf and vim quickfix; json for scripts.
 
@@ -628,7 +628,7 @@ Annotations: `destructive_hint=False`, `open_world_hint=False`, `read_only_hint=
 
 **PDT Costs** (read-only)
 
-List PDT builds, bytes, estimated USD cost, consumers, and status (used/unused/zombie/missing_build_facts/unmatched). Returns {items, count, usage_checked, hint?}. Needs usage facts (STRATA_USAGE_FIXTURE); when it was not loaded usage_checked is false with a hint naming the env var, and an empty list means 'not checked'.
+List PDT builds, bytes, estimated USD cost, consumers, and status (used/unused/zombie/missing_build_facts/unmatched). Returns {items, count, usage_checked, builds_checked, hint?}; builds_checked is false when the usage facts have no pdt_builds, and the costs are then not loaded, not 0. Needs usage facts (STRATA_USAGE_FIXTURE); when it was not loaded usage_checked is false with a hint naming the env var, and an empty list means 'not checked'.
 
 Parameters: none.
 

@@ -21,6 +21,7 @@ from urllib.parse import urlencode
 
 from strata_lookml.errors import InvalidInput
 from strata_lookml.gate import FINDING_CATEGORIES, INTEGRITY
+from strata_lookml.l1.coverage import gaps_text
 from strata_lookml.links import finding_path
 from strata_lookml.triage import TriageRow
 from strata_lookml.workbench.pr_text import CATEGORY_LABELS, usd
@@ -46,6 +47,7 @@ STATUS_LABELS = {
 CATEGORIES = (INTEGRITY, *FINDING_CATEGORIES)
 _PDT_CATEGORIES = ("zombie-pdt", "unused-pdt")
 _DEAD_VIEW = "dead:view:"
+_UNUSED_VIEW = ("dead-code", "orphan-view")
 
 
 @dataclass(frozen=True)
@@ -75,7 +77,7 @@ class Item:
 
 def _pdt_name(row: TriageRow) -> str | None:
     """The PDT a row is about, when it is one half of the M2 pair."""
-    if row.category == "dead-code" and row.id.startswith(_DEAD_VIEW):
+    if row.category in _UNUSED_VIEW and row.id.startswith(_DEAD_VIEW):
         return row.id.removeprefix(_DEAD_VIEW)
     if row.category in _PDT_CATEGORIES and row.id.startswith("pdt:"):
         return row.id.removeprefix("pdt:")
@@ -168,8 +170,10 @@ def findings_context(
     *,
     costs: Mapping[str, float],
     days: int | None,
+    gaps: Mapping[str, str],
 ) -> dict[str, Any]:
-    """The template context for one `/findings` request."""
+    """The template context for one `/findings` request. `gaps` is `finding_gaps`: the
+    categories that were not checked, whose chips say so instead of showing a 0."""
     items = group_rows(rows)
     needle = query.q.lower()
 
@@ -195,6 +199,7 @@ def findings_context(
             "key": key,
             "label": "All categories" if key == "all" else CATEGORY_LABELS[key],
             "count": counted(query.status, key),
+            "gap": gaps.get(key),
             "href": findings_href(query.status, key, query.q),
             "current": key == query.category,
         }
@@ -227,7 +232,7 @@ def findings_context(
         if pages > 1
         else [],
         "cost_heading": f"Cost / {days}d" if days else "Cost",
-        "empty": _empty_message(query),
+        "empty": _empty_message(query, gaps),
     }
 
 
@@ -258,11 +263,18 @@ def _item_context(item: Item, costs: Mapping[str, float]) -> dict[str, Any]:
     }
 
 
-def _empty_message(query: Query) -> tuple[str, str]:
+def _empty_message(query: Query, gaps: Mapping[str, str]) -> tuple[str, str]:
+    skipped = f"Not checked: {gaps_text(dict(gaps))}." if gaps else ""
     if query.q:
         return (f"No findings match “{query.q}”", "Clear the filter, or look under All.")
     if query.status == "new":
-        return ("Nothing new to triage", "Every current finding is acknowledged or baselined.")
+        return (
+            "Nothing new to triage",
+            f"Every current finding is acknowledged or baselined. {skipped}".strip(),
+        )
     if query.status == "not_checked":
-        return ("Every category was checked", "No stored finding is waiting on a skipped check.")
+        return (
+            "No stored finding is waiting on a skipped check",
+            skipped or "Every category was checked.",
+        )
     return ("No findings in this view", "Switch tab with 1–6 or category with f.")

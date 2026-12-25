@@ -8,7 +8,7 @@ from typing import Any
 
 from strata_lookml.identifiers import explore_matches, explores_by_key, parse_changed
 from strata_lookml.ir.types import IRGraph, explore_id, explore_key
-from strata_lookml.l1.enrich import direct_view_consumers, view_consumer_map
+from strata_lookml.l1.enrich import table_consumers, view_consumer_map
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ def validation_scope(
     # A changed view reaches the explores over every view that extends it; a changed table only
     # those that read it, since a child view may have a table of its own.
     explores_by_view = view_consumer_map(graph)
-    explores_by_own_table = direct_view_consumers(graph)
+    explores_by_own_table = table_consumers(graph)
     explores: dict[tuple[str, str], dict[str, set[str]]] = {}
     unmatched: list[dict[str, str]] = []
 

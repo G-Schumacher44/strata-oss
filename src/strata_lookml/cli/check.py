@@ -63,9 +63,9 @@ def _parse_fail_on(value: str) -> set[str]:
     show_default=True,
     metavar="CATEGORIES",
     help=(
-        "Comma-separated finding categories that also fail the gate: dead-code, unused-pdt, "
-        "zombie-pdt, drift; or all / none. dead-code and the PDT categories need "
-        "--usage-fixture; drift needs --schema-fixture."
+        "Comma-separated finding categories that also fail the gate: orphan-view, unresolved, "
+        "dead-code, unused-pdt, zombie-pdt, drift; or all / none. dead-code and the PDT "
+        "categories need --usage-fixture; drift needs --schema-fixture."
     ),
 )
 @click.option(
@@ -90,7 +90,10 @@ def _parse_fail_on(value: str) -> set[str]:
     "config workbench_url): each failure gets a link to its finding page. No base, no links.",
 )
 @click.option(
-    "--json", "as_json", is_flag=True, help="Print {passed, failures, counts, source?} as JSON"
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print {passed, failures, counts, notes, source?} as JSON",
 )
 def check(
     repo: str | None,
@@ -104,9 +107,11 @@ def check(
 ) -> None:
     """Gate a LookML repo in CI: exit 0 pass, 1 gate failed, 2 usage error.
 
-    Always fails on integrity: a missing repo or no .lkml files, unresolved extends
-    (missing target, cycle), or a verdict that breaks the evidence contract. Findings
-    (dead code, unused/zombie PDTs, schema drift) are reported but fail only the
+    Always fails on integrity: a missing repo or no .lkml files, a file that cannot be parsed
+    (the rest is still analysed), unresolved extends (missing target, cycle), or a verdict
+    that breaks the evidence contract. A target that may
+    be in a project the repo imports is noted as not loaded instead. Findings (unused views,
+    undeclared names, dead code, unused/zombie PDTs, schema drift) are reported but fail only the
     categories named in --fail-on. On a legacy repo, record today's findings with
     --write-baseline FILE, commit it, then gate with --baseline FILE: only new findings fail.
     Integrity is never baselined; baseline ids no longer found are reported as stale.
@@ -120,6 +125,7 @@ def check(
     from pathlib import Path
 
     from strata_lookml.config import load_workbench_url
+    from strata_lookml.l1.coverage import finding_gaps
     from strata_lookml.links import finding_path, link
     from strata_lookml.pipeline import build_graph
 
@@ -128,7 +134,7 @@ def check(
     loaded = {"usage": usage_fixture, "schema": schema_fixture}
     for category in sorted(fail_on):
         needed = FINDING_CATEGORIES[category]
-        if not loaded[needed]:
+        if needed and not loaded[needed]:
             raise click.UsageError(f"--fail-on {category} needs --{needed}-fixture")
 
     if baseline_path and write_baseline_path:
@@ -142,6 +148,11 @@ def check(
 
     _repo = Path(repo).expanduser().resolve() if repo else Path.cwd()
     graph = build_graph(str(_repo), usage_fixture, schema_fixture)
+    gaps = finding_gaps(graph)
+    # Undeclared names in a repo that imports projects can never be checked, so that is a note
+    # and not a usage error: `--fail-on all` has to stay usable there.
+    for category in sorted(fail_on & gaps.keys() - {"unresolved"}):
+        raise click.UsageError(f"--fail-on {category}: not checked, {gaps[category]}")
     if write_baseline_path:
         try:
             written = write_baseline(graph, Path(write_baseline_path))
@@ -166,6 +177,8 @@ def check(
             click.secho(line, fg="red", err=True)
         for stale in result.get("stale_baseline_ids", []):
             click.secho(f"WARN stale baseline id (no longer found): {stale}", fg="yellow", err=True)
+        for note in result["notes"]:
+            click.secho(f"NOTE {note}", fg="yellow", err=True)
         summary = ", ".join(
             f"{c} {'not checked' if n is None else n}" for c, n in result["counts"].items()
         )

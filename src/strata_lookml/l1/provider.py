@@ -15,7 +15,7 @@ class UsageProvider(Protocol):
 
     def content_references(self) -> list[ContentReference] | None: ...
 
-    def pdt_builds(self) -> list[PDTBuild]: ...
+    def pdt_builds(self) -> list[PDTBuild] | None: ...
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class UsageFacts:
     explore_usage: list[ExploreUsage]
     # None = the provider supplied no content facts (not checked); [] = checked, no rows.
     content_references: list[ContentReference] | None
-    pdt_builds: list[PDTBuild]
+    pdt_builds: list[PDTBuild] | None  # None = not supplied, as above
     period: dict[str, Any] | None = None
 
     @classmethod
