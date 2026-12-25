@@ -4,7 +4,7 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-25 — fix/explores-in-included-files (explores in included files belong to the models that include them)
 
-Commit: pending (anchored in the next commit)
+Commit: 1954469
   (Latest implementation commit; the PR squash-merges.)
 Conductor Mode: Patch — resolver: `include` is followed for explores.
 Context Budget: medium
