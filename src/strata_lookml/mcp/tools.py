@@ -8,7 +8,13 @@ from pathlib import Path
 from typing import Any
 
 from strata_lookml.errors import InvalidInput, NotFound
-from strata_lookml.identifiers import resolve_explore, resolve_field, resolve_table
+from strata_lookml.identifiers import (
+    dimension_group_fields,
+    field_node,
+    resolve_explore,
+    resolve_field,
+    resolve_table,
+)
 from strata_lookml.ir.types import IRGraph, explore_id, explore_key
 from strata_lookml.l1.enrich import (
     analysis_coverage,
@@ -53,19 +59,27 @@ def l1_list_envelope(graph: IRGraph, items: Sequence[Any], check: str) -> dict[s
 
 def strata_query_field(graph: IRGraph, view: str, field: str | None = None) -> dict[str, Any]:
     view, field = resolve_field(view, field, graph)
-    node = graph.get_node(f"field:{view}.{field}")
+    node = field_node(graph, view, field)
     if node is None:
         raise NotFound(
             f"field not found: {view}.{field}",
             hint="Search field names with strata_find_field (CLI: strata query find-field).",
         )
-    return {
+    result = {
         "sql": node.attrs.get("sql"),
         "type": node.attrs.get("type"),
         "tags": node.attrs.get("tags", []),
         "source_file": node.source_file,
         "resolution_chain": node.attrs.get("resolution_chain", []),
     }
+    if node.attrs.get("field_kind") == "dimension_group":
+        # One definition, many fields: which group it is and what it makes (`sent_date`, ...).
+        result["dimension_group"] = node.attrs["field_name"]
+        result["fields"] = dimension_group_fields(node.attrs)
+        if node.attrs.get("type") == "duration":
+            result["sql_start"] = node.attrs.get("sql_start")
+            result["sql_end"] = node.attrs.get("sql_end")
+    return result
 
 
 def strata_list_orphans(graph: IRGraph, kind: str = "all") -> list[dict[str, Any]]:
@@ -248,7 +262,7 @@ def strata_find_field(
     """
     if not 1 <= limit <= FIND_FIELD_MAX_LIMIT:
         raise InvalidInput(f"limit must be between 1 and {FIND_FIELD_MAX_LIMIT}. Got: {limit}")
-    valid_kinds = {"all", "dimension", "measure", "filter", "parameter"}
+    valid_kinds = {"all", "dimension", "dimension_group", "measure", "filter", "parameter"}
     if kind not in valid_kinds:
         raise InvalidInput(f"kind must be one of: {', '.join(sorted(valid_kinds))}. Got: {kind!r}")
 
@@ -261,8 +275,16 @@ def strata_find_field(
         field_kind = node.attrs.get("field_kind", node.attrs.get("type", ""))
         if kind != "all" and field_kind != kind:
             continue
-        name_hit = query_lower in node.name.lower()
-        sql_hit = query_lower in str(node.attrs.get("sql", "")).lower()
+        view = node.attrs.get("view")
+        name_hit = query_lower in node.name.lower() or any(
+            # In full only: every group makes a `..._week`, so a fragment would find them all.
+            query_lower in {made.lower(), f"{view}.{made}".lower()}
+            for made in dimension_group_fields(node.attrs)
+        )
+        sql_hit = any(
+            query_lower in str(node.attrs.get(key, "")).lower()
+            for key in ("sql", "sql_start", "sql_end")
+        )
         tag_hit = any(query_lower in str(t).lower() for t in node.attrs.get("tags", []))
         label_hit = query_lower in str(node.attrs.get("label", "")).lower()
         desc_hit = query_lower in str(node.attrs.get("description", "")).lower()
@@ -566,7 +588,7 @@ def strata_object(
         downstream = {k: impact[k] for k in ("views", "explores", "fields")}
     elif kind == "field":
         view, field = resolve_field(name, graph=graph)
-        found = graph.get_node(f"field:{view}.{field}")
+        found = field_node(graph, view, field)
         if found is None:
             raise NotFound(
                 f"field not found: {view}.{field}",

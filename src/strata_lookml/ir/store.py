@@ -39,7 +39,8 @@ _CACHE_COLUMNS = frozenset({"id", "built_at", "payload"})
 # The resolver's output format. Recorded in every cache's inputs, so a cache written by a
 # resolver that builds a different graph from the same .lkml is a miss, never served.
 # 2: explores resolve per model (N9); a version-1 cache merged same-named explores.
-IR_FORMAT = 2
+# 3: the fixes after 0.2.0 to how LookML is read; an older cache lacks what they add.
+IR_FORMAT = 3
 _REPLACE_ATTEMPTS = 3
 _REPLACE_BACKOFF_SECONDS = 0.05
 

@@ -364,7 +364,7 @@ Show a field's full definition: type, SQL, tags, and usage.
 Search all views for fields matching a name, SQL fragment, or tag.
 
 - `QUERY` — argument — required
-- `--kind [all|dimension|measure|filter|parameter]` — default `all` — Restrict results to a specific field kind
+- `--kind [all|dimension|dimension_group|measure|filter|parameter]` — default `all` — Restrict results to a specific field kind
 - `--repo TEXT` — env `STRATA_REPO_PATH` — LookML repo path (overrides config)
 - `--usage-fixture TEXT` — env `STRATA_USAGE_FIXTURE` — Usage facts JSON for query counts + PDT costs
 - `--schema-fixture TEXT` — env `STRATA_SCHEMA_FIXTURE` — Schema facts JSON for drift detection
@@ -552,7 +552,7 @@ Search for fields matching a query string across all views (query, kind, matches
 
 Parameters:
 - `query` — string — required — Fragment matched against field name, label, description, group label, tags and SQL (case-insensitive).
-- `kind` — 'all' | 'dimension' | 'measure' | 'filter' | 'parameter' — optional — default `all` — Restrict to one field kind.
+- `kind` — 'all' | 'dimension' | 'dimension_group' | 'measure' | 'filter' | 'parameter' — optional — default `all` — Restrict to one field kind.
 - `limit` — integer — optional — default `50` — Max matches returned (default 50, max 200); truncated=true means more exist.
 
 Annotations: `destructive_hint=False`, `open_world_hint=False`, `read_only_hint=True`
@@ -638,7 +638,7 @@ Annotations: `destructive_hint=False`, `open_world_hint=False`, `read_only_hint=
 
 **Query Field** (read-only)
 
-Get one field's resolved definition (sql, type, tags, source_file, resolution_chain). Accepts view + field, or one 'view.field' argument. Errors with not_found if the pair is absent; use strata_find_field to locate a field by fragment.
+Get one field's resolved definition (sql, type, tags, source_file, resolution_chain). Accepts view + field, or one 'view.field' argument; a field a dimension group makes (orders.created_date) returns the group, with every field it makes. Errors with not_found if the pair is absent; use strata_find_field to locate a field by fragment.
 
 Parameters:
 - `view` — string — required — View name as written in LookML.
@@ -697,7 +697,7 @@ Annotations: `destructive_hint=False`, `open_world_hint=False`, `read_only_hint=
 Determine blast radius for changes (impacted_views, impacted_explores, impacted_fields). Malformed entries fail with invalid_input naming the accepted forms.
 
 Parameters:
-- `changed` — array of string | object — required — Changed objects, each '<kind>:<name>' (kinds: view, explore, physical_table), {"kind": ..., "name": ...}, a .lkml path, or a bare view name.
+- `changed` — array of string | object — required — Changed objects, each '<kind>:<name>' (kinds: view, explore, model, physical_table), {"kind": ..., "name": ...}, a .lkml path (everything the file declares or refines), or a bare view name.
 
 Annotations: `destructive_hint=False`, `open_world_hint=False`, `read_only_hint=True`
 

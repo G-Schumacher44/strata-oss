@@ -6,6 +6,19 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A derived table's upstream tables are read from its own SQL. A table on the line after `FROM` was lost, a
+  `WITH` name whose bracket starts on the next line became a table, and so did names in `sql_trigger_value` and
+  the column in `EXTRACT(DAY FROM created_at)`.
+- `strata query scope` reaches the explores over every view that extends the changed one. A changed file counts
+  for each view and explore it declares or refines, whatever the file is called, and `explore:` and `model:`
+  names and model files are accepted. They were `unmatched`. The `strata-pr` comment uses the same rules.
+- `dimension_group` is a field: in search, field counts, table impact, the workbench and schema drift (with
+  `sql_start` and `sql_end`). `orders.created_date` finds the group `orders.created`, which lists the fields it
+  makes. `--kind dimension_group` searches only them. Drift can now report columns it never looked at: write a
+  `--fail-on drift` baseline again.
+
 ### Added
 
 - The PDT ledger reports build facts whose view is not a PDT in the analysed project as `unmatched`

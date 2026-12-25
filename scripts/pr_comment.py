@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Post a Strata validation scope comment on a PR.
 
-Detects which views are defined in the changed .lkml files, runs validation
+Detects what the changed .lkml files declare, runs validation
 scope analysis offline, and posts (or prints) a structured PR comment.
 """
 
@@ -25,25 +25,20 @@ from strata_lookml.config import load_workbench_url  # noqa: E402
 from strata_lookml.mcp.tools import strata_dead_code_register, strata_validation_scope  # noqa: E402
 from strata_lookml.outputs.pr_report import build_pr_comment  # noqa: E402
 from strata_lookml.pipeline import build_graph  # noqa: E402
+from strata_lookml.validation import FileIndex  # noqa: E402
 
 
-def _files_to_views(graph, changed_files: list[str]) -> dict[str, list[str]]:
-    """Map each changed file → view names it defines, using IR source_file."""
-    repo = Path(graph.repo_path).as_posix().rstrip("/") + "/"
-    relative_map: dict[str, str] = {}  # relative_path → original arg
-    for f in changed_files:
-        p = Path(f).as_posix()
-        rel = p[len(repo) :] if p.startswith(repo) else p
-        relative_map[rel] = f
-
-    file_to_views: dict[str, list[str]] = {f: [] for f in changed_files}
-    for node in graph.nodes.values():
-        if node.kind != "view" or not node.source_file:
-            continue
-        src = Path(node.source_file).as_posix()
-        if src in relative_map:
-            file_to_views[relative_map[src]].append(node.name)
-    return file_to_views
+def _files_to_objects(graph, changed_files: list[str]) -> dict[str, list[str]]:
+    """Map each changed file → what it declares or refines: view names, and `explore:`/`model:`
+    names for the rest."""
+    files = FileIndex(graph)
+    return {
+        f: [
+            item.name if item.kind == "view" else f"{item.kind}:{item.name}"
+            for item in files.objects(f)
+        ]
+        for f in changed_files
+    }
 
 
 def _find_bot_comment(pr: str) -> str | None:
@@ -130,10 +125,8 @@ def main() -> int:
 
     if lkml_files:
         graph = build_graph(args.repo, args.usage_fixture, args.schema_fixture)
-        file_to_views = _files_to_views(graph, lkml_files)
-
-        changed_views = sorted({v for views in file_to_views.values() for v in views})
-        scope = strata_validation_scope(graph, [f"view:{v}" for v in changed_views])
+        file_to_views = _files_to_objects(graph, lkml_files)
+        scope = strata_validation_scope(graph, lkml_files)
         dead_code = strata_dead_code_register(graph)
 
         comment = build_pr_comment(

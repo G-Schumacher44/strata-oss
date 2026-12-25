@@ -78,6 +78,8 @@ def query_field(
 ) -> None:
     """Show a field's full definition: type, SQL, tags, and usage.
 
+    A field a dimension group makes (orders.created_date) shows the group.
+
     \b
     Example:
       strata query field orders total_revenue
@@ -208,7 +210,9 @@ def query_scope(
 ) -> None:
     """Show which explores are impacted by a set of changed objects.
 
-    Each FILE may be a .lkml path, kind:name (view:orders), or a bare view name.
+    Each FILE may be a .lkml path (everything the file declares or refines), kind:name
+    (view:orders, explore:shop.orders, model:shop, table:shop.orders), or a bare view name. A
+    changed view reaches the explores over every view that extends it.
     Use before merging a PR to know what needs revalidation.
 
     \b
@@ -227,7 +231,7 @@ def query_scope(
 @click.option(
     "--kind",
     default="all",
-    type=click.Choice(["all", "dimension", "measure", "filter", "parameter"]),
+    type=click.Choice(["all", "dimension", "dimension_group", "measure", "filter", "parameter"]),
     show_default=True,
     help="Restrict results to a specific field kind",
 )

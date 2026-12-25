@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-FIELD_KINDS = {"dimension", "measure", "filter", "parameter"}
+FIELD_KINDS = {"dimension", "dimension_group", "measure", "filter", "parameter"}
 LIST_KEYS = FIELD_KINDS | {"view", "explore", "join", "include", "dashboard", "lookml_dashboard"}
 
 

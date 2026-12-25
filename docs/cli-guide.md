@@ -97,6 +97,7 @@ strata query navigate "project.dataset.orders" --chart --open
 ```bash
 strata query find-field "revenue"                     # search name + sql + label + description
 strata query find-field "gross_revenue" --kind measure
+strata query find-field "orders.created_date"         # finds the dimension group that makes it
 strata query find-field "pii"                         # finds tags containing "pii"
 ```
 
