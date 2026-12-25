@@ -27,7 +27,7 @@ def resolve_graph(raw_graph: IRGraph) -> IRGraph:
         repo_path=raw_graph.repo_path,
         built_at=datetime.now(UTC).isoformat(),
         cache_path=raw_graph.cache_path,
-        metadata={"resolution_errors": [], "orphans": []},
+        metadata={"resolution_errors": _parse_errors(parsed_files), "orphans": []},
     )
     models = _collect_models(parsed_files)
     view_defs, view_refinements = _collect_declarations(parsed_files, "view")
@@ -51,6 +51,22 @@ def build_resolved_graph(repo_path: str | Path) -> IRGraph:
     graph = resolve_graph(build_repo_graph(repo_path))
     attach_source_lines(graph)
     return graph
+
+
+def _parse_errors(parsed_files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One error per file the parser could not read: its content is missing from the graph."""
+    return [
+        {
+            "kind": "file",
+            "type": "parse_error",
+            "name": str(parsed["path"]),
+            "source_file": str(parsed["path"]),
+            "source_line": parsed.get("error_line"),
+            "detail": parsed["error"],
+        }
+        for parsed in parsed_files
+        if parsed.get("error")
+    ]
 
 
 class _ResolvedSet:
@@ -454,6 +470,11 @@ def _mark_orphans(graph: IRGraph) -> None:
                     item.lstrip("+") for item in view.attrs.get("resolution_chain", [])
                 )
 
+    reason = "view is not used as an explore base, join target, or resolved ancestor"
+    unread = sum(e["type"] == "parse_error" for e in graph.metadata["resolution_errors"])
+    if unread:
+        # The one use of this view may sit in a file that never made it into the graph.
+        reason += f" in the files that could be read ({unread} could not)"
     orphans: list[dict[str, Any]] = []
     for node in graph.nodes_by_kind("view"):
         if node.name not in used_views:
@@ -462,7 +483,7 @@ def _mark_orphans(graph: IRGraph) -> None:
                 "kind": node.kind,
                 "name": node.name,
                 "source_file": node.source_file,
-                "reason": "view is not used as an explore base, join target, or resolved ancestor",
+                "reason": reason,
             }
             orphans.append(orphan)
             graph.nodes[node.id] = IRNode(

@@ -27,8 +27,8 @@ strata check \
   --schema-fixture /path/to/schema_facts.json
 ```
 
-Fails (exit 1) on integrity only by default: missing repo or no `.lkml`, unresolved `extends`,
-a verdict that breaks the evidence contract. Findings are counted; `--fail-on` makes them fail:
+Fails (exit 1) on integrity only by default: missing repo or no `.lkml`, a file that cannot be
+parsed (named with its line; the rest is still analysed), unresolved `extends`, a verdict that breaks the evidence contract. Findings are counted; `--fail-on` makes them fail:
 
 ```bash
 strata check --repo . --schema-fixture schema_facts.json --fail-on drift

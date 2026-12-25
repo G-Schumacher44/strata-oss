@@ -6,6 +6,22 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The LookML parser reads several properties on one line. An unquoted value ran to the end of its line, so
+  `dimension: sku { type: yesno hidden: yes }` had the type `yesno hidden: yes`, and the same line with a
+  `sql:` stopped every command with a traceback. A trailing `# comment` is no longer part of the value.
+- Comments inside a list (`extends: [a, # why`) are skipped. They were read as items, which failed the gate
+  with a missing `extends` target, and an apostrophe in one stopped the run.
+- `expression_custom_filter` is read to its `;;`, and a value or an opening brace may stand on the line after its
+  name.
+- A file with a brace that does not pair up, or a value with no closing `;;` before the end of the file, is
+  reported as unreadable. What followed was dropped without a word, and the gate passed.
+- One file that cannot be parsed no longer stops the analysis. `strata check` still fails, now with an
+  integrity finding that names the file, line and reason, and the rest of the repo is analysed. Until that
+  file is fixed, each unused-view reason says how many files could not be read, and `strata check
+  --write-baseline` writes nothing.
+
 ### Added
 
 - The PDT ledger reports build facts whose view is not a PDT in the analysed project as `unmatched`
