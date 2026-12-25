@@ -73,8 +73,8 @@ class TriageRow:
 class _Findings:
     """What one graph says right now: each current finding id's category, the categories in
     which an absent id is really gone (integrity always; an opt-in one only when its check ran
-    in full, `fully_checked`), and the integrity ids that are absent only because their target
-    may be an imported project's."""
+    in full, `fully_checked`), and the ids that are absent only because the missing name may
+    be an imported project's."""
 
     current: Mapping[str, str]
     checked: frozenset[str]

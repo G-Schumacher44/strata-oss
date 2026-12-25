@@ -100,7 +100,10 @@ def _schema_drift(graph: IRGraph, columns_by_table: dict[str, set[str]]) -> list
         physical_table = table_by_view.get(view)
         if not physical_table or physical_table not in columns_by_table:
             continue
-        referenced_columns = _table_columns(field.attrs.get("sql", ""))
+        # A duration dimension_group has no `sql`: it reads `sql_start` and `sql_end`.
+        referenced_columns = _table_columns(
+            "\n".join(str(field.attrs.get(key, "")) for key in ("sql", "sql_start", "sql_end"))
+        )
         for column in referenced_columns:
             if column in columns_by_table[physical_table]:
                 continue

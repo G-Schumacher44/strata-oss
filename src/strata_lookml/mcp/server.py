@@ -146,7 +146,7 @@ def create_server(graph: IRGraph | None = None) -> MCPServer:
             ),
         ] = None,
     ) -> dict[str, Any]:
-        """Get one field's resolved definition (sql, type, tags, source_file, resolution_chain). Accepts view + field, or one 'view.field' argument. Errors with not_found if the pair is absent; use strata_find_field to locate a field by fragment."""
+        """Get one field's resolved definition (sql, type, tags, source_file, resolution_chain). Accepts view + field, or one 'view.field' argument; a field a dimension group makes (orders.created_date) returns the group, with every field it makes. Errors with not_found if the pair is absent; use strata_find_field to locate a field by fragment."""
         return query_field(ir_graph, view, field)
 
     @server.tool(title="List Orphans", annotations=_READ_ONLY)
@@ -227,8 +227,9 @@ def create_server(graph: IRGraph | None = None) -> MCPServer:
         changed: Annotated[
             list[str | dict[str, Any]],
             Field(
-                description="Changed objects, each '<kind>:<name>' (kinds: view, explore, "
-                'physical_table), {"kind": ..., "name": ...}, a .lkml path, or a bare view name.',
+                description="Changed objects, each '<kind>:<name>' (kinds: view, explore, model, "
+                'physical_table), {"kind": ..., "name": ...}, a .lkml path (everything the file '
+                "declares or refines), or a bare view name.",
                 examples=[["view:orders", "views/users.view.lkml"]],
                 min_length=1,
             ),
@@ -263,7 +264,7 @@ def create_server(graph: IRGraph | None = None) -> MCPServer:
             ),
         ],
         kind: Annotated[
-            Literal["all", "dimension", "measure", "filter", "parameter"],
+            Literal["all", "dimension", "dimension_group", "measure", "filter", "parameter"],
             Field(description="Restrict to one field kind."),
         ] = "all",
         limit: Annotated[

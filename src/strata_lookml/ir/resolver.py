@@ -14,7 +14,18 @@ from strata_lookml.ir.includes import files_by_model
 from strata_lookml.ir.lineage import Lineage, explore_sources, is_sql_table_ref, sql_table_refs
 from strata_lookml.ir.types import IREdge, IRGraph, IRNode, explore_id
 
-FIELD_KEYS = ("dimension", "measure", "filter", "parameter")
+FIELD_KEYS = ("dimension_group", "dimension", "measure", "filter", "parameter")
+# Where a derived table keeps the SQL it runs; `sql_step` sits in a `create_process` block.
+_DERIVED_SQL_KEYS = ("sql", "sql_create", "sql_step")
+_FUNCTION_FROM = re.compile(
+    r"\b(?:extract|trim|substring)\s*\((?:[^()]|\([^()]*\))*?\bfrom\b", re.IGNORECASE
+)
+# A SQL Server table hint after a table name: `(NOLOCK)`, `(UPDLOCK, INDEX(ix))`.
+_TABLE_HINT = re.compile(
+    r"\s*\(\s*(?:\w+lockx?|readpast|serializable|repeatableread|snapshot"
+    r"|read(?:un)?committed|noexpand|forceseek|forcescan|index)\b(?:[^()]|\([^()]*\))*\)",
+    re.IGNORECASE,
+)
 
 
 class ResolutionError(ValueError):
@@ -480,7 +491,7 @@ def _emit_views(graph: IRGraph, views: dict[str, dict[str, Any]]) -> None:
                 )
             )
             graph.add_edge(IREdge(view_id, pdt_id, "view→pdt", view["source_file"]))
-            for upstream in _sql_upstreams(str(body["derived_table"])):
+            for upstream in _sql_upstreams(_derived_sql(body["derived_table"])):
                 table_id = f"physical_table:{upstream}"
                 if table_id not in graph.nodes:
                     graph.add_node(
@@ -772,14 +783,37 @@ def _unquote_table_ref(ref: str) -> str:
     return ref.replace("`", "")
 
 
+def _derived_sql(derived_table: Any) -> str:
+    """The SQL a derived table runs, as written. Not the SQL that only decides when to rebuild it
+    (`sql_trigger_value`), and nothing for a native derived table (`explore_source`)."""
+    texts: list[str] = []
+    for table in _as_list(derived_table):
+        if not isinstance(table, dict):
+            continue
+        texts += [str(sql) for key in _DERIVED_SQL_KEYS for sql in _as_list(table.get(key))]
+        texts.append(_derived_sql(table.get("create_process")))
+    return "\n".join(texts)
+
+
 def _sql_upstreams(sql: str) -> list[str]:
     # CTE names may be backtick-quoted too (`ranked` AS (...)); either way they are not tables.
     cte_names = {
         quoted or bare
         for quoted, bare in re.findall(r"(?:`(\w+)`|\b(\w+))\s+AS\s*\(", sql, flags=re.IGNORECASE)
     }
-    # Unquoted identifiers: project.dataset.table (no hyphens in project name)
-    unquoted = set(re.findall(r"\b(?:from|join)\s+([A-Za-z_][\w.]+)", sql, flags=re.IGNORECASE))
+    # The `from` of a function's own syntax names a value: `EXTRACT(DAY FROM created_at)`.
+    sql = _FUNCTION_FROM.sub("(", sql)
+    sql = _TABLE_HINT.sub("", sql)
+    # Unquoted identifiers: project.dataset.table (no hyphens in project name). A bare name
+    # before a bracket is a function (`FROM UNNEST(...)`), not a table, unless the bracket holds
+    # a SQL Server table hint (`FROM orders (NOLOCK)`).
+    unquoted = {
+        name
+        for name, bracket in re.findall(
+            r"\b(?:from|join)\s+([A-Za-z_][\w.]+)(?![\w.])(\s*\()?", sql, flags=re.IGNORECASE
+        )
+        if "." in name or not bracket
+    }
     # Backtick-quoted BigQuery identifiers: `project-id.dataset.table`, including the
     # per-part form `project-id`.dataset.`table`. _unquote_table_ref is shared with
     # sql_table_name so both sides mint the same physical_table id. `${...}` is a LookML view

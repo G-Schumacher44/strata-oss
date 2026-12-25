@@ -2,23 +2,24 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-25 — fix/say-not-checked (a check that did not run says so)
+## Date: 2026-12-25 — fix/impact-scope-complete (change impact is complete: tables from SQL, scope through files and inheritance, dimension groups)
 
-Commit: efa279d
+Commit: c66f959
   (Latest implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — coverage reporting across the gate, findings, diff, outputs and the workbench.
+Conductor Mode: Patch — resolver, validation scope and field lookups.
 Context Budget: medium
-Context Loaded: AGENTS.md, handoff-log, l1/{enrich,fixtures,schema,provider,types}.py, gate.py, triage.py, diff.py, outputs/, cli/{check,diff,findings}.py, workbench findings and overview, docs/{runbook,cli-guide}.md.
-Exact Next Steps: merge fix/impact-scope-complete, after a small merge with main. For review: G16 (a dead-code id that is gone counts as fixed) now needs content references; without them it is `not_checked`, because explores were not checked at all. Follow-up: loading imported projects is not part of this.
+Context Loaded: AGENTS.md, handoff-log, ir/{resolver,parser,store}.py, identifiers.py, validation.py, mcp/{tools,server}.py, cli/query.py, l1/schema.py, outputs/pr_report.py, scripts/pr_comment.py, Looker's `dimension_group` reference.
+Exact Next Steps: all five fixes for the 0.2.0 reading problems are on main once this merges. A 0.3.0 release (the changelog lists changed JSON and ids) is the operator's call. Follow-up: words after FROM or JOIN in SQL comments and strings are still read as tables. A dimension and a dimension group of the same name share one field id, and the dimension wins.
 
 ### What changed
 
-- `l1/coverage.py` (new) is the one source for what was not checked and why; `strata check`, `findings`, `diff`, `outputs`, triage and the workbench read it.
-- New opt-in categories, both without facts: `orphan-view` (same ids as `dead-code`, which takes them over once usage facts load) and `unresolved` (a view or explore that is named but not declared).
-- Where a model includes `//project/...`, the undeclared names it reads are "not loaded" (`not_loaded.json`), a missing `extends` target included. Other models, and files no model includes, are not excused. An acknowledged failure that turns into "not loaded" is `not_checked`, not fixed. Explore refinements are looked up per model.
-- `l1/fixtures.py` validates usage facts: misspelled or missing sections and wrong types are errors. Whole floats and numeric content ids are accepted.
-- An artifact whose check did not run is `null`. `strata diff` does not call a finding fixed when the head was not checked for it.
+- `_derived_sql` hands `_sql_upstreams` the SQL a derived table runs (`sql`, `sql_create`, `create_process`). It used to scan the printed Python dict, where a newline is two characters, and the trigger SQL with it.
+- `validation_scope`: a changed view reaches explores through every view that extends it, a changed table only those that read it. `FileIndex` maps a `.lkml` path to all it declares or refines; `explore:` and `model:` are accepted.
+- `dimension_group` is a field kind. `field_node` finds the group behind `sent_date` or `days_to_reply`; drift reads `sql_start` and `sql_end` too.
+- The `strata-pr` comment uses the same file mapping.
+- A SQL Server table hint (`FROM orders (NOLOCK)`) does not make the table a function.
+- Left over from #108: a baselined name that is now "not loaded" is not listed as a stale baseline id.
 
 ### Gates
 
-pytest 851 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+pytest 881 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.

@@ -38,10 +38,11 @@ def build_pr_comment(
         view_to_explores: dict[str, list[str]] = {}
         for exp in explores:
             label = explore_key(exp["model"], exp["explore"])
-            for view in exp.get("impacted_views", []):
+            # A changed explore or model file has no impacted view; its input is the object.
+            for view in [*exp.get("impacted_views", []), *exp.get("changed_inputs", [])]:
                 view_to_explores.setdefault(view, []).append(label)
 
-        lines.append("| Changed file | Views | Explores to revalidate |")
+        lines.append("| Changed file | Declares | Explores to revalidate |")
         lines.append("|---|---|---|")
         for f in changed_files:
             views = file_to_views.get(f, [])
@@ -61,7 +62,9 @@ def build_pr_comment(
         for exp in sorted(explores, key=lambda e: (e["model"], e["explore"])):
             label = explore_key(exp["model"], exp["explore"])
             dead_flag = " ⚠️ **dead code**" if label in dead_names else ""
-            via = ", ".join(f"`{v}`" for v in exp.get("impacted_views", []))
+            via = ", ".join(
+                f"`{v}`" for v in exp.get("impacted_views") or exp.get("changed_inputs", [])
+            )
             url = link(workbench_base, object_path(f"explore:{exp['model']}:{exp['explore']}"))
             shown = f"[`{label}`]({url})" if url else f"`{label}`"
             lines.append(f"- {shown}{dead_flag} — via {via}")

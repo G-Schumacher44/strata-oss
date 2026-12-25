@@ -6,20 +6,35 @@ positional forms (`explore` + `model`, `view` + `field`, `kind:name`) still reso
 
 - tables: exact name, else a unique dot-boundary suffix (`orders` -> `analytics.orders`)
 - explores: `model` optional; `model.explore` accepted as one argument
-- fields: `view.field` accepted as one argument
+- fields: `view.field` accepted as one argument; `sent_date` finds the dimension group `sent`
 - changed objects: `kind:name`, `{kind, name}`, `.lkml` paths, or a bare name (= a view)
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from strata_lookml.errors import InvalidInput, NotFound
-from strata_lookml.ir.types import IRGraph, explore_id, explore_key
+from strata_lookml.ir.types import IRGraph, IRNode, explore_id, explore_key
 
 _CHANGED_HINT = 'Pass "<kind>:<name>" (e.g. "view:orders"), {"kind", "name"}, a .lkml path, or a bare view name.'
 _MAX_CANDIDATES = 10
+
+# What a dimension_group makes when it does not say: every timeframe, every interval.
+_TIMEFRAMES = (
+    *("raw", "time", "time_of_day", "date", "yesno"),
+    *("millisecond", "microsecond", "second", "minute", "hour", "hour_of_day"),
+    *("day_of_week", "day_of_week_index", "day_of_month", "day_of_year", "week", "week_of_year"),
+    *("month", "month_num", "month_name", "fiscal_month_num"),
+    *("quarter", "quarter_of_year", "fiscal_quarter", "fiscal_quarter_of_year"),
+    *("year", "fiscal_year"),
+    *(f"hour{n}" for n in (2, 3, 4, 6, 8, 12)),
+    *(f"minute{n}" for n in (2, 3, 4, 5, 6, 10, 12, 15, 20, 30)),
+    *(f"millisecond{n}" for n in (2, 4, 5, 8, 10, 20, 25, 40, 50, 100, 125, 200, 250, 500)),
+)
+_INTERVALS = ("second", "minute", "hour", "day", "week", "month", "quarter", "year")
 
 
 def _candidates(names: list[str]) -> str:
@@ -134,6 +149,32 @@ def resolve_field(
             hint="Example: orders.total_revenue. strata_find_field locates a field by fragment.",
         )
     return view_part, field_part
+
+
+def dimension_group_fields(attrs: Mapping[str, Any]) -> list[str]:
+    """The field names a dimension group makes: `sent` gives `sent_date`, `sent_week`, ...; a
+    duration group gives `days_sent`, `hours_sent`, ... Empty for any other field."""
+    if attrs.get("field_kind") != "dimension_group":
+        return []
+    name = attrs.get("field_name")
+    if attrs.get("type") == "duration":
+        return [f"{interval}s_{name}" for interval in attrs.get("intervals") or _INTERVALS]
+    return [f"{name}_{timeframe}" for timeframe in attrs.get("timeframes") or _TIMEFRAMES]
+
+
+def field_node(graph: IRGraph, view: str, field: str) -> IRNode | None:
+    """The node of `view.field`: the field itself, else the dimension group that makes it."""
+    node = graph.get_node(f"field:{view}.{field}")
+    if node is not None:
+        return node
+    # A group's name is part of every name it makes, so only those nodes need a look.
+    parts = field.split("_")
+    names = {"_".join(parts[a:b]) for a in range(len(parts)) for b in range(a + 1, len(parts) + 1)}
+    for name in sorted(names, key=lambda n: (-len(n), n)):
+        group = graph.get_node(f"field:{view}.{name}")
+        if group is not None and field in dimension_group_fields(group.attrs):
+            return group
+    return None
 
 
 def parse_changed(value: Any) -> tuple[str, str]:
