@@ -16,11 +16,11 @@ Exact Next Steps: merge fix/explores-in-included-files, fix/say-not-checked and 
 - `ir/lineage.py` (new) is the one walk over use edges. The orphan check, the dead-code register, the PDT ledger, impact and scope all read it.
 - The resolver emits `view→sql_table_ref`, `explore→sql_table_ref` and `view→explore_source`; an explore's base view is `from`, else `view_name`, else its name; `extends` in a refinement adds a parent (a second plain declaration of a name does not).
 - An `explore_source` means the explore of the querying model when there is one, else every explore of that name.
-- Refinements of objects the repo does not declare (an imported project's) count as uses: `graph.metadata["used_by_imported"]`.
+- Refinements of objects the repo does not declare (an imported project's) count as uses: `graph.metadata["used_by_imported"]`. Each use keeps the model of its refinement, and a view it extends counts for its SQL, not its table.
 - `table_consumers` replaces `direct_view_consumers`: whose own table is read, so inherited consumers still do not hide an unused parent PDT.
 - The workbench graph takes zombie views from the register instead of deriving them again.
 - `IR_FORMAT` 3.
 
 ### Gates
 
-pytest 789 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+pytest 807 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.

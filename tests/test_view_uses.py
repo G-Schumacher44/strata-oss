@@ -206,3 +206,31 @@ def test_explore_source_means_the_explore_of_the_querying_model(tmp_path):
 
     assert table_consumers(graph)["b"] == ["n.src"]
     assert _enrich(graph, ["ndt"], ("b",))["pdt"]["b"] == ("zombie", ["n.src"])
+
+
+def test_a_refined_imported_view_reads_its_parents_sql_not_the_parents_table(tmp_path):
+    persisted = 'view: {} {{ derived_table: {{ sql: {} ;; persist_for: "1 hour" }} }}\n'
+    graph = _graph(
+        tmp_path,
+        m=MODEL + "explore: unrelated {}\n",
+        v="view: unrelated {}\n"
+        + persisted.format("stage", "SELECT 1 AS id")
+        + persisted.format("parent", "SELECT id FROM ${stage.SQL_TABLE_NAME}")
+        + "view: +imported_view { extends: [parent] }\n",
+    )
+
+    assert _orphans(graph) == []
+    pdt = _enrich(graph, ["unrelated"], ("stage", "parent"))["pdt"]
+    assert (pdt["stage"][0], pdt["parent"][0]) == ("used", "unused")
+
+
+def test_a_refined_imported_explore_reads_the_explore_source_of_its_own_model(tmp_path):
+    (tmp_path / "n.model.lkml").write_text(MODEL + "explore: src { from: b }\n", encoding="utf-8")
+    graph = _graph(
+        tmp_path,
+        m=MODEL + "explore: src { from: a }\nexplore: +imported { join: ndt {} }\n",
+        v="view: a {}\nview: b {}\n"
+        "view: ndt { derived_table: { explore_source: src { column: id {} } } }\n",
+    )
+
+    assert _enrich(graph, [])["dead"] == ["dead:explore:n.src", "dead:view:b"]

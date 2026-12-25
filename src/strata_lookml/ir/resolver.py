@@ -308,11 +308,13 @@ def _extends(record: dict[str, Any], refinements: list[dict[str, Any]]) -> list[
     return _dedupe_keep_order(names)
 
 
-def _uses_by_imported(graph: IRGraph, parsed_files: list[dict[str, Any]]) -> dict[str, list[str]]:
-    """The views (names) and explores (node ids) used by a refinement of a view or explore this
-    repo does not declare (an imported project's). The refined object is not in the graph, so
-    nothing else records these uses."""
-    views: set[str] = set()
+def _uses_by_imported(graph: IRGraph, parsed_files: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a refinement of a view or explore this repo does not declare (an imported project's)
+    uses: views whose table it reads and views it extends, each as [name, model of the
+    refinement], and explores (node ids). The refined object is not in the graph, so nothing
+    else records these uses."""
+    views: set[tuple[str, str]] = set()
+    parents: set[tuple[str, str]] = set()
     explores: set[str] = set()
     by_name: dict[str, dict[str, str]] = {}
     for node in graph.nodes_by_kind("explore"):
@@ -323,22 +325,26 @@ def _uses_by_imported(graph: IRGraph, parsed_files: list[dict[str, Any]]) -> dic
         explores.update([found[model]] if model in found else found.values())
 
     for record in _imported_refinements(parsed_files):
-        body = record["body"]
-        views.update(sql_table_refs(body))
+        body, model = record["body"], record["model"]
+        views.update((name, model) for name in sql_table_refs(body))
         if record["kind"] == "view":
-            views.update(_extends(record, []))
+            parents.update((name, model) for name in _extends(record, []))
             for name in explore_sources(body):
-                use_explore(name, record["model"])
+                use_explore(name, model)
             continue
         for name in _extends(record, []):
-            use_explore(name, record["model"])
-        views.update(str(body[key]) for key in ("from", "view_name") if body.get(key))
+            use_explore(name, model)
+        views.update((str(body[key]), model) for key in ("from", "view_name") if body.get(key))
         views.update(
-            str(join.get("from") or join["name"])
+            (str(join.get("from") or join["name"]), model)
             for join in _as_list(body.get("join"))
             if isinstance(join, dict) and join.get("name")
         )
-    return {"views": sorted(views), "explores": sorted(explores)}
+    return {
+        "views": [list(use) for use in sorted(views)],
+        "parents": [list(use) for use in sorted(parents)],
+        "explores": sorted(explores),
+    }
 
 
 def _imported_refinements(parsed_files: list[dict[str, Any]]) -> list[dict[str, Any]]:

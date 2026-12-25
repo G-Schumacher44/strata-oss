@@ -105,16 +105,24 @@ class Lineage:
     def used_by_imported(self, *, ancestors: bool) -> set[str]:
         """The views in use by a refinement of an imported view or explore, which is not in the
         graph; with `ancestors`, also those they extend."""
-        return {view for view, _ in self._walk(self._imported_uses(), ancestors=ancestors)}
+        uses = self._imported_uses(ancestors=ancestors)
+        return {view for view, _ in self._walk(uses, ancestors=ancestors)}
 
     def explores_feeding_imported(self) -> set[str]:
         """The explores such a refinement extends or reads through a derived table."""
         uses = self._graph.metadata.get("used_by_imported", {})
-        return set(uses.get("explores", ())) | self._feeding(self._imported_uses())
+        found = set(uses.get("explores", ())) | self._feeding(self._imported_uses(ancestors=False))
+        for parent, model in uses.get("parents", ()):
+            found |= self._source_explores(parent, model)
+        return found
 
-    def _imported_uses(self) -> list[tuple[str, str]]:
+    def _imported_uses(self, *, ancestors: bool) -> list[tuple[str, str]]:
+        """Where those refinements start from. An imported child runs its parent's definition,
+        not its parent's table: without `ancestors`, a parent stands for what it reads."""
         uses = self._graph.metadata.get("used_by_imported", {})
-        found = [(view, "") for view in uses.get("views", ())]
+        found = [(view, model) for view, model in uses.get("views", ())]
+        for parent, model in uses.get("parents", ()):
+            found += [(parent, model)] if ancestors else self._reads(parent, model)
         for explore in uses.get("explores", ()):
             model = self._model(explore)
             found += [(view, model) for view in self.explore_views.get(explore, ())]
@@ -142,6 +150,14 @@ class Lineage:
             for source in self._source_explores(view, model)
         }
 
+    def _reads(self, view: str, model: str) -> list[tuple[str, str]]:
+        """The (view, model) pairs whose tables the SQL of `view` reads directly."""
+        found = [(ref, model) for ref in self._table_refs.get(view, ())]
+        for explore in self._source_explores(view, model):
+            source_model = self._model(explore)
+            found += [(v, source_model) for v in self.explore_views.get(explore, ())]
+        return found
+
     def _walk(self, uses: Iterable[tuple[str, str]], *, ancestors: bool) -> set[tuple[str, str]]:
         """Every (view, model it is read in) reached from `uses`."""
         seen: set[tuple[str, str]] = set()
@@ -152,10 +168,7 @@ class Lineage:
                 continue
             seen.add(use)
             view, model = use
-            stack.extend((ref, model) for ref in self._table_refs.get(view, ()))
-            for explore in self._source_explores(view, model):
-                source_model = self._model(explore)
-                stack.extend((v, source_model) for v in self.explore_views.get(explore, ()))
+            stack.extend(self._reads(view, model))
             if ancestors:
                 stack.extend((ancestor, model) for ancestor in self._ancestors.get(view, ()))
         return seen
