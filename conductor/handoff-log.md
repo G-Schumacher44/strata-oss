@@ -13,7 +13,7 @@ Exact Next Steps: operator review and merge, then the operator pushes the `v0.3.
 
 ### What changed
 
-- 0.3.0 in the six fields `release.yml` checks: `pyproject.toml`, `mcpb/pyproject.toml` (version and `strata-lookml==` pin), `mcpb/manifest.json`, `server.json` (top level and package).
+- 0.3.0 in every version field: `pyproject.toml`, `mcpb/manifest.json`, the `strata-lookml==` pin in `mcpb/pyproject.toml` and `server.json` (top level and package), which `release.yml` checks against the tag, and the version of `mcpb/pyproject.toml` itself, which it does not check.
 - The changelog's Unreleased notes are now `[0.3.0]`, with a short introduction, one section per kind of change and "Changed" first.
 - The README badge says Python 3.11.4+, as `pyproject.toml` has since #103.
 
