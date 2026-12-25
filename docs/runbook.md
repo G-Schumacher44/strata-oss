@@ -233,6 +233,10 @@ Live enrichment options for agents (opt-in, not required for CI):
 }
 ```
 
+`explore_usage` is required. Leave out `content_references` or `pdt_builds` when you don't have
+them: Strata then reports dead explores and zombie PDTs, or both PDT categories, as not checked. An
+empty list means "checked, no rows". `last_queried_at`, `last_built_at` and `title` are optional.
+
 `period` is optional but strongly recommended — without it the dashboard shows "period unknown."
 
 ## Schema Facts Format

@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from strata_lookml.gate import finding_records
+from strata_lookml.ir.types import IRGraph
+from strata_lookml.l1.coverage import coverage_notes, finding_gaps
 from strata_lookml.pipeline import build_graph
 from strata_lookml.provenance import git_source, materialised, resolve_commit
 
@@ -20,6 +22,10 @@ class DiffResult:
     new: list[dict[str, Any]]
     fixed: list[dict[str, Any]]
     unchanged_count: int
+    # Finding categories that were not checked on one side or both, and why.
+    not_checked: dict[str, str]
+    # What the checks that did run could still not cover (`coverage_notes`).
+    notes: list[str]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -28,6 +34,8 @@ class DiffResult:
             "new": self.new,
             "fixed": self.fixed,
             "unchanged_count": self.unchanged_count,
+            "not_checked": self.not_checked,
+            "notes": self.notes,
         }
 
 
@@ -43,6 +51,28 @@ def classify(
     new = [r for i, r in sorted(head_ids.items()) if i not in base_ids]
     fixed = [r for i, r in sorted(base_ids.items()) if i not in head_ids]
     return new, fixed, len(base_ids.keys() & head_ids.keys())
+
+
+@dataclass
+class _Side:
+    records: list[dict[str, Any]]
+    gaps: dict[str, str]
+    notes: list[str]
+    # Ids of failures this side would report if the names were not possibly an import's.
+    not_loaded: set[str]
+
+    @classmethod
+    def of(cls, graph: IRGraph) -> _Side:
+        return cls(
+            finding_records(graph),
+            finding_gaps(graph),
+            coverage_notes(graph),
+            {
+                f"resolution:{item['kind']}:missing_extends_target:{item['name']}"
+                for item in graph.metadata.get("unresolved", [])
+                if item["relation"] == "extends"
+            },
+        )
 
 
 def diff_findings(
@@ -61,15 +91,16 @@ def diff_findings(
     base_commit = resolve_commit(root, base_ref)
     head_commit = resolve_commit(root, head_ref) if head_ref else None
 
-    def analyse(commit: str | None) -> list[dict[str, Any]]:
+    def analyse(commit: str | None) -> _Side:
         if commit is None:
-            return finding_records(build_graph(root, usage_fixture, schema_fixture))
+            return _Side.of(build_graph(root, usage_fixture, schema_fixture))
         with materialised(root, commit) as snapshot:
-            return finding_records(build_graph(snapshot, usage_fixture, schema_fixture))
+            return _Side.of(build_graph(snapshot, usage_fixture, schema_fixture))
 
-    base_records = analyse(base_commit)
-    head_records = analyse(head_commit)
-    new, fixed, unchanged = classify(base_records, head_records)
+    old, now = analyse(base_commit), analyse(head_commit)
+    new, fixed, unchanged = classify(old.records, now.records)
+    # Gone because the head was not checked for it is not fixed.
+    fixed = [r for r in fixed if r["category"] not in now.gaps and r["id"] not in now.not_loaded]
 
     head: dict[str, Any] = {"ref": head_ref or "working tree", "commit": head_commit}
     if head_commit is None:
@@ -82,4 +113,6 @@ def diff_findings(
         new=new,
         fixed=fixed,
         unchanged_count=unchanged,
+        not_checked=old.gaps | now.gaps,
+        notes=now.notes + [note for note in old.notes if note not in now.notes],
     )

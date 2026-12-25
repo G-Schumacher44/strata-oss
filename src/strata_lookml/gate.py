@@ -5,17 +5,23 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from strata_lookml.ir.types import IRGraph, explore_key
+from strata_lookml.l1.coverage import coverage_notes, finding_gaps, fully_checked
 from strata_lookml.safe_paths import check_write_destination
 from strata_lookml.synthesis.slices import build_explore_slice
 from strata_lookml.synthesis.verdicts import deterministic_verdict, validate_verdict
 
 INTEGRITY = "integrity"
-# Opt-in finding categories, each with the facts its signal is computed from.
-FINDING_CATEGORIES: dict[str, str] = {
+# Opt-in finding categories, each with the facts its signal is computed from (None: the LookML
+# alone). `orphan-view` is the part of dead code that needs no facts: a view nothing uses. With
+# usage facts the same views are in `dead-code`, under the same ids, and are listed only there.
+FINDING_CATEGORIES: dict[str, str | None] = {
+    "orphan-view": None,
+    "unresolved": None,
     "dead-code": "usage",
     "unused-pdt": "usage",
     "zombie-pdt": "usage",
@@ -99,8 +105,8 @@ def _integrity_records(graph: IRGraph) -> list[dict[str, Any]]:
     for error in graph.metadata.get("resolution_errors", []):
         subject = error.get("name") or "\u2192".join(error.get("chain", []))
         reason = error["type"].replace("_", " ")
-        # A resolution error names the missing/cyclic object, not where it was declared, so it
-        # has no subject node, file or line: None rather than a guess.
+        # A missing extends target is cited where it is extended. A cycle has no one place, so
+        # no subject node, file or line: None rather than a guess.
         records.append(
             {
                 "category": INTEGRITY,
@@ -109,7 +115,7 @@ def _integrity_records(graph: IRGraph) -> list[dict[str, Any]]:
                 "label": f"{subject}: {reason}",
                 "subject_id": None,
                 "source_file": error.get("source_file"),
-                "source_line": None,
+                "source_line": error.get("source_line"),
                 "evidence_ids": [],
             }
         )
@@ -141,7 +147,7 @@ def finding_records(graph: IRGraph) -> list[dict[str, Any]]:
     cost_usd?}`: `subject_id` is the IR node the finding is about (resolves via `graph.get_node`),
     `label` the short per-category display string (the full `id` stays the key), `cost_usd` only
     on PDT findings. Integrity records (ids as the gate reports them) have a `subject_id` only
-    for explore failures; resolution errors carry no node, file or line, so those are None.
+    for explore failures; resolution errors carry no node, and a cycle no file or line either.
     Categories whose facts were not loaded contribute no records. Duplicate ids
     yield one record each (two fields of one name can miss the same column); the baseline
     de-duplicates, ids are never changed.
@@ -169,12 +175,61 @@ def findings_by_node(records: list[dict[str, Any]]) -> dict[str, list[str]]:
     return {node_id: sorted(ids) for node_id, ids in by_node.items()}
 
 
+def _orphan_id(orphan: dict[str, Any]) -> str:
+    return f"dead:view:{orphan['name']}"
+
+
+_UNRESOLVED_WORDS = {
+    "extends": "extends",
+    "base_view": "is based on",
+    "join": "joins",
+    "refinement": "refines",
+}
+
+
+def _static_records(graph: IRGraph) -> list[dict[str, Any]]:
+    """The findings that need no facts."""
+    records: list[dict[str, Any]] = []
+    if "dead_code" not in graph.metadata.get("l1", {}):
+        for orphan in graph.metadata.get("orphans", []):
+            records.append(
+                _record(
+                    graph,
+                    "orphan-view",
+                    _orphan_id(orphan),
+                    orphan["reason"],
+                    orphan["name"],
+                    orphan["id"],
+                    orphan["source_file"],
+                    [orphan["id"]],
+                )
+            )
+    # In a repo that imports a project these are "not loaded", not findings (`finding_gaps`).
+    if not graph.metadata.get("imported_projects"):
+        for item in graph.metadata.get("unresolved", []):
+            verb = _UNRESOLVED_WORDS[item["relation"]]
+            user = item["used_by"].replace(":", " ", 1).replace(":", ".")
+            records.append(
+                {
+                    "category": "unresolved",
+                    "id": item["id"],
+                    "message": f"{user} {verb} {item['kind']} {item['name']}, which is not declared",
+                    "label": f"{item['name']}: not declared",
+                    "subject_id": item["used_by"] if item["used_by"] in graph.nodes else None,
+                    "source_file": item["source_file"],
+                    "source_line": item.get("source_line"),
+                    "evidence_ids": [item["used_by"]] if item["used_by"] in graph.nodes else [],
+                }
+            )
+    return records
+
+
 def _opt_in_records(graph: IRGraph) -> list[dict[str, Any]]:
     l1 = graph.metadata.get("l1", {})
     explore_ids = {
         explore_key(n.attrs.get("model", ""), n.name): n.id for n in graph.nodes_by_kind("explore")
     }
-    records: list[dict[str, Any]] = []
+    records = _static_records(graph)
     for r in l1.get("dead_code", []):
         subject_id = (
             explore_ids.get(r["name"], "") if r["kind"] == "explore" else f"view:{r['name']}"
@@ -234,22 +289,29 @@ def _opt_in_records(graph: IRGraph) -> list[dict[str, Any]]:
 
 
 def findings_by_category(graph: IRGraph) -> dict[str, list[dict[str, str]] | None]:
-    """Every finding category's `{category, id, message}` rows, or None where facts were not loaded."""
-    l1 = graph.metadata.get("l1", {})
-    loaded = {
-        "dead-code": "dead_code" in l1,
-        "unused-pdt": "dead_code" in l1,
-        "zombie-pdt": "dead_code" in l1,
-        "drift": "schema_drift" in l1,
-    }
+    """Every finding category's `{category, id, message}` rows, or None where it was not checked
+    (`finding_gaps`). `orphan-view` is left out once usage facts put its views in `dead-code`."""
+    gaps = finding_gaps(graph)
     findings: dict[str, list[dict[str, str]] | None] = {
-        c: [] if loaded[c] else None for c in FINDING_CATEGORIES
+        c: None if c in gaps else [] for c in FINDING_CATEGORIES
     }
+    if "dead-code" not in gaps:
+        del findings["orphan-view"]
     for record in _opt_in_records(graph):
         rows = findings[record["category"]]
-        assert rows is not None
-        rows.extend(_rows([record]))
+        if rows is not None:
+            rows.extend(_rows([record]))
     return findings
+
+
+def baselined_ids(baseline: Mapping[str, set[str]], category: str) -> set[str]:
+    """The ids `baseline` accepts in `category`. Unused views keep their id when loading usage
+    facts moves them between `orphan-view` and `dead-code`, so a baseline of either covers both."""
+    ids = set(baseline.get(category, ()))
+    if category in ("orphan-view", "dead-code"):
+        for other in ("orphan-view", "dead-code"):
+            ids |= {i for i in baseline.get(other, ()) if i.startswith("dead:view:")}
+    return ids
 
 
 def baseline_document(graph: IRGraph) -> dict[str, Any]:
@@ -320,10 +382,11 @@ def load_baseline(path: Path) -> dict[str, set[str]]:
 def evaluate_gate(
     graph: IRGraph, fail_on: set[str], baseline: dict[str, set[str]] | None = None
 ) -> dict[str, Any]:
-    """The gate result: `{passed, failures, counts}`.
+    """The gate result: `{passed, failures, counts, notes}`.
 
     Integrity failures always fail; a finding category fails only when named in `fail_on`.
     `counts` has every category; a finding category whose facts were not loaded is null.
+    `notes` says what a loaded check still could not cover (`coverage_notes`).
 
     With a `baseline`, known finding ids are subtracted before `fail_on` applies, so only new
     findings fail; integrity is never subtracted. The result then also carries `baselined` (the
@@ -335,24 +398,37 @@ def evaluate_gate(
     known = baseline or {}
     baselined = 0
     failures = list(integrity)
+    orphans = {_orphan_id(o) for o in graph.metadata.get("orphans", [])}
     for category in sorted(fail_on):
-        for finding in findings[category] or []:
-            if finding["id"] in known.get(category, ()):
+        rows = findings.get(category) or []
+        if category == "orphan-view" and category not in findings and "dead-code" not in fail_on:
+            rows = [r for r in findings["dead-code"] or [] if r["id"] in orphans]
+        accepted = baselined_ids(known, category)
+        for finding in rows:
+            if finding["id"] in accepted:
                 baselined += 1
             else:
                 failures.append(finding)
     failures.sort(key=lambda f: (f["category"], f["id"], f["message"]))
     counts: dict[str, int | None] = {INTEGRITY: len(integrity)}
     counts.update({c: None if r is None else len(r) for c, r in findings.items()})
-    result: dict[str, Any] = {"passed": not failures, "failures": failures, "counts": counts}
+    result: dict[str, Any] = {
+        "passed": not failures,
+        "failures": failures,
+        "counts": counts,
+        "notes": coverage_notes(graph),
+    }
     if baseline is not None:
         result["baselined"] = baselined
+        checked = fully_checked(graph, FINDING_CATEGORIES)
+        found = {c: {f["id"] for f in rows or []} for c, rows in findings.items()}
+        unused_views = found.get("orphan-view", set()) | found["dead-code"]
         result["stale_baseline_ids"] = sorted(
             {
                 i
-                for c, ids in known.items()
-                if findings[c] is not None
-                for i in ids - {f["id"] for f in findings[c] or []}
+                for c in known.keys() & checked
+                for i in known[c]
+                - (unused_views if c in ("orphan-view", "dead-code") else found[c])
             }
         )
     return result

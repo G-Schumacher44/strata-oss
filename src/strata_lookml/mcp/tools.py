@@ -51,6 +51,23 @@ def l1_list_envelope(graph: IRGraph, items: Sequence[Any], check: str) -> dict[s
     return list_envelope(items, **extra)
 
 
+_BUILDS_HINT = (
+    "The usage facts have no pdt_builds, so build counts and costs were not checked: 0 means "
+    "'not loaded', not 'no cost'."
+)
+
+
+def pdt_costs_envelope(graph: IRGraph) -> dict[str, Any]:
+    """The PDT ledger as a list envelope. It lists every PDT once usage facts are loaded, but
+    those may lack the build facts, so `builds_checked` says whether the costs are real."""
+    envelope = l1_list_envelope(graph, strata_pdt_costs(graph), "usage")
+    coverage = analysis_coverage(graph)
+    envelope["builds_checked"] = coverage["builds"]
+    if coverage["usage"] and not coverage["builds"]:
+        envelope["hint"] = _BUILDS_HINT
+    return envelope
+
+
 def strata_query_field(graph: IRGraph, view: str, field: str | None = None) -> dict[str, Any]:
     view, field = resolve_field(view, field, graph)
     node = graph.get_node(f"field:{view}.{field}")
@@ -144,6 +161,9 @@ def strata_usage_summary(graph: IRGraph) -> dict[str, Any]:
     coverage = analysis_coverage(graph)
     usage_checked = coverage["usage"]
     not_run = [name for name in ("usage", "schema") if not coverage[name]]
+    hints = [_unchecked_hint(not_run)] if not_run else []
+    if usage_checked and not coverage["builds"]:
+        hints.append(_BUILDS_HINT)
     return {
         # usage_checked / schema_checked say which L1 checks ran; a 0 count means "nothing found"
         # only when its check ran. has_l1 is DEPRECATED: it is true when ANY L1 data exists, so a
@@ -153,8 +173,11 @@ def strata_usage_summary(graph: IRGraph) -> dict[str, Any]:
         # False when usage ran but no content-reference facts were supplied: per-explore
         # dashboard/Look counts are then "not loaded", not 0.
         "content_checked": coverage["content"],
+        # False when usage ran but no PDT build facts were supplied: PDT counts are then 0
+        # because nothing was checked.
+        "builds_checked": coverage["builds"],
         "has_l1": bool(l1),
-        "hint": _unchecked_hint(not_run) if not_run else None,
+        "hint": " ".join(hints) or None,
         "period": l1.get("period"),
         # Explores with a usage row (kept for compatibility); not the resolved-explore total.
         "explore_count": len(usage),

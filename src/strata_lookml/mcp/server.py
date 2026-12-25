@@ -20,6 +20,7 @@ from strata_lookml.mcp.tools import (
     FIND_FIELD_MAX_LIMIT,
     l1_list_envelope,
     list_envelope,
+    pdt_costs_envelope,
 )
 from strata_lookml.mcp.tools import (
     strata_chart_templates as query_chart_templates,
@@ -50,9 +51,6 @@ from strata_lookml.mcp.tools import (
 )
 from strata_lookml.mcp.tools import (
     strata_object as query_object,
-)
-from strata_lookml.mcp.tools import (
-    strata_pdt_costs as query_pdt_costs,
 )
 from strata_lookml.mcp.tools import (
     strata_query_field as query_field,
@@ -216,8 +214,8 @@ def create_server(graph: IRGraph | None = None) -> MCPServer:
 
     @server.tool(title="PDT Costs", annotations=_READ_ONLY)
     def strata_pdt_costs() -> dict[str, Any]:
-        """List PDT builds, bytes, estimated USD cost, consumers, and status (used/unused/zombie/missing_build_facts/unmatched). Returns {items, count, usage_checked, hint?}. Needs usage facts (STRATA_USAGE_FIXTURE); when it was not loaded usage_checked is false with a hint naming the env var, and an empty list means 'not checked'."""
-        return l1_list_envelope(ir_graph, query_pdt_costs(ir_graph), "usage")
+        """List PDT builds, bytes, estimated USD cost, consumers, and status (used/unused/zombie/missing_build_facts/unmatched). Returns {items, count, usage_checked, builds_checked, hint?}; builds_checked is false when the usage facts have no pdt_builds, and the costs are then not loaded, not 0. Needs usage facts (STRATA_USAGE_FIXTURE); when it was not loaded usage_checked is false with a hint naming the env var, and an empty list means 'not checked'."""
+        return pdt_costs_envelope(ir_graph)
 
     @server.tool(title="Schema Drift", annotations=_READ_ONLY)
     def strata_schema_drift() -> dict[str, Any]:

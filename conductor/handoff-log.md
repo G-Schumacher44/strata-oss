@@ -2,22 +2,24 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-20 — bughunt/ghost-pdt-detection (PR #56: unmatched PDT builds scoped to the project)
+## Date: 2026-12-25 — fix/say-not-checked (a check that did not run says so)
 
-Commit: 3e7250c
+Commit: pending (anchored in the next commit)
   (Latest implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — L1 enrichment fix plus its consumers.
-Context Budget: low
-Context Loaded: AGENTS.md, handoff-log, l1/{looker,replay,fixtures,enrich,types}.py, every `pdt_ledger` consumer (gate.py, outputs/{artifacts,notifications}.py, mcp/tools.py, workbench/{overview,graph,detail}.py, synthesis/slices.py).
-Exact Next Steps: twin gate on PR #56, then operator review. Follow-up: a build whose view name matches one of this project's PDTs is still credited to it even when it ran on another project's connection (builds are keyed by view name only).
+Conductor Mode: Patch — coverage reporting across the gate, findings, diff, outputs and the workbench.
+Context Budget: medium
+Context Loaded: AGENTS.md, handoff-log, l1/{enrich,fixtures,schema,provider,types}.py, gate.py, triage.py, diff.py, outputs/, cli/{check,diff,findings}.py, workbench findings and overview, docs/{runbook,cli-guide}.md.
+Exact Next Steps: twin gate on the draft PR, then operator review. Merge order with the other four fixes for the 0.2.0 reading problems (fix/parse-one-line-lookml, fix/view-usage-edges, fix/explores-in-included-files, fix/say-not-checked, fix/impact-scope-complete, in that order): each stands alone on main, but all five edit this log and the changelog, and some touch the same functions, so every one after the first needs a small merge. For review: G16 (a dead-code id that is gone counts as fixed) now needs content references; without them it is `not_checked`, because explores were not checked at all. Follow-up: loading imported projects is not part of this.
 
 ### What changed
 
-- Branch brought up to date with main (merge, no rebase).
-- `PDTBuild.connections`: the Looker provider (`pdt_event_log.connection`, already requested) and replay rows (`connection`) record the connections each view's builds ran on; fixture facts may carry it.
-- `_pdt_ledger`: build facts for a view that is not a PDT in the graph are dropped when every connection they ran on is absent from the project's `connection` nodes; the rest get status `unmatched` (was `ghost`). The event log has no field this provider requests that names the LookML project or model, so a shared connection cannot be resolved; `unmatched` says only what the data supports.
-- `project_pdt_records` (l1/types.py) is the one filter that keeps `unmatched` rows out of project totals; consumers: workbench overview PDT spend, MCP `strata_usage_summary.pdt_count`, Slack payload cost. gate.py, the cleanup roadmap in outputs/artifacts.py and workbench/graph.py already select by status or by PDT node, so they never saw these rows.
+- `l1/coverage.py` (new) is the one source for what was not checked and why; `strata check`, `findings`, `diff`, `outputs`, triage and the workbench read it.
+- New opt-in categories, both without facts: `orphan-view` (same ids as `dead-code`, which takes them over once usage facts load) and `unresolved` (a view or explore that is named but not declared).
+- In a repo that includes `//project/...`, undeclared names are "not loaded" (`not_loaded.json`), and a missing `extends` target no longer fails the gate.
+- `l1/fixtures.py` validates usage facts: misspelled or missing sections and wrong types are errors. Whole floats and numeric content ids are accepted.
+- An artifact whose check did not run is `null`. `strata diff` does not call a finding fixed when the head was not checked for it.
+- `IR_FORMAT` 3.
 
 ### Gates
 
-pytest 764 passed (762 on main at d5736b0 plus two new tests; the old ghost test was rewritten); ruff check + format --check clean; mypy clean. Negative controls: disabling the connection filter fails both new tests; making `project_pdt_records` a pass-through fails the totals assertions.
+pytest 801 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
