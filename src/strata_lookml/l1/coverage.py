@@ -44,6 +44,16 @@ def fully_checked(graph: IRGraph, categories: Iterable[str]) -> frozenset[str]:
     return frozenset(set(categories) - skipped)
 
 
+def not_loaded_ids(graph: IRGraph) -> frozenset[str]:
+    """Ids of the integrity failures this run would report if the missing names could not be an
+    imported project's: absent here, but not fixed."""
+    return frozenset(
+        f"resolution:{item['kind']}:missing_extends_target:{item['name']}"
+        for item in graph.metadata.get("unresolved", [])
+        if item["relation"] == "extends"
+    )
+
+
 def gaps_text(gaps: dict[str, str]) -> str:
     """`dead-code, unused-pdt (no usage facts); drift (no schema facts)`, or ""."""
     by_reason: dict[str, list[str]] = {}

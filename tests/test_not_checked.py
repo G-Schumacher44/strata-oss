@@ -352,6 +352,57 @@ def test_every_explore_that_extends_a_missing_one_is_listed(tmp_path):
     ]
 
 
+def test_an_acknowledged_missing_parent_is_not_fixed_by_adding_an_import(tmp_path):
+    files = {
+        "m.model.lkml": 'include: "*.view.lkml"\nexplore: v {}\n',
+        "v.view.lkml": "view: v { extends: [base] }\n",
+    }
+    repo = _repo(tmp_path, files)
+    failure = "resolution:view:missing_extends_target:base"
+    TriageStore.open(repo, build_graph(repo)).acknowledge([failure])
+
+    (repo / "m.model.lkml").write_text('include: "//hub/x.view"\n' + files["m.model.lkml"])
+    graph = build_graph(repo)
+    store = TriageStore.open(repo, graph)
+    assert {r.id: r.status for r in triage_rows(graph, None, store)}[failure] == "not_checked"
+    assert "first_absent_at" not in store.observe()["ids"][failure]
+
+
+def test_a_refinement_of_another_models_explore_is_unresolved(tmp_path):
+    repo = _repo(
+        tmp_path,
+        {
+            "a.model.lkml": 'include: "*.view.lkml"\nexplore: orders {}\n',
+            "b.model.lkml": 'include: "*.view.lkml"\nexplore: +orders { label: "B" }\n',
+            "v.view.lkml": "view: orders {}\n",
+        },
+    )
+
+    assert [(u["relation"], u["source_file"]) for u in _unresolved(repo)] == [
+        ("refinement", "b.model.lkml")
+    ]
+
+
+def test_an_import_in_one_model_does_not_excuse_a_missing_parent_in_another(tmp_path):
+    repo = _repo(
+        tmp_path,
+        {
+            "a.model.lkml": 'include: "//hub/x.view"\ninclude: "a.view.lkml"\nexplore: a {}\n',
+            "a.view.lkml": "view: a { extends: [hub_base] }\n",
+            "b.model.lkml": 'include: "b.view.lkml"\nexplore: b {}\n',
+            "b.view.lkml": "view: b { extends: [typo] }\n",
+        },
+    )
+
+    failures = [r["id"] for r in finding_records(build_graph(repo)) if r["category"] == "integrity"]
+    assert failures == ["resolution:view:missing_extends_target:typo"]
+    assert [u["name"] for u in _unresolved(repo)] == ["hub_base"]
+
+
+def _unresolved(repo):
+    return build_graph(repo).metadata["unresolved"]
+
+
 def test_asking_for_orphan_views_with_usage_facts_says_where_they_went(tmp_path):
     repo, usage = _repo(tmp_path, ONE_ORPHAN), _facts(tmp_path, USED)
 

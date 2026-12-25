@@ -8,7 +8,7 @@ from typing import Any
 
 from strata_lookml.gate import finding_records
 from strata_lookml.ir.types import IRGraph
-from strata_lookml.l1.coverage import coverage_notes, finding_gaps
+from strata_lookml.l1.coverage import coverage_notes, finding_gaps, not_loaded_ids
 from strata_lookml.pipeline import build_graph
 from strata_lookml.provenance import git_source, materialised, resolve_commit
 
@@ -58,8 +58,7 @@ class _Side:
     records: list[dict[str, Any]]
     gaps: dict[str, str]
     notes: list[str]
-    # Ids of failures this side would report if the names were not possibly an import's.
-    not_loaded: set[str]
+    not_loaded: frozenset[str]
 
     @classmethod
     def of(cls, graph: IRGraph) -> _Side:
@@ -67,11 +66,7 @@ class _Side:
             finding_records(graph),
             finding_gaps(graph),
             coverage_notes(graph),
-            {
-                f"resolution:{item['kind']}:missing_extends_target:{item['name']}"
-                for item in graph.metadata.get("unresolved", [])
-                if item["relation"] == "extends"
-            },
+            not_loaded_ids(graph),
         )
 
 
