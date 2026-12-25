@@ -325,8 +325,8 @@ the unused views are listed under `dead-code` instead. The usage categories need
 `--usage-fixture` and `drift` needs `--schema-fixture`; asking for one without its facts is a
 usage error, never a silent pass. In a repo that includes files from another project
 (`include: "//project/..."`), a name this repo does not declare is noted as not loaded, not
-reported as a failure. A missing `extends` target still fails when no model that includes the
-file also includes an imported one.
+reported as a failure, where the model that reads it also includes such a file. Elsewhere it is
+reported as usual.
 Exit codes: `0` passed, `1` gate failed, `2` usage error. `--json` prints
 `{"passed", "failures": [{"category", "id", "message"}], "counts", "notes"}`; `counts` has every
 category, `null` where it was not checked, and `notes` says what a loaded check could not

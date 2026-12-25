@@ -209,23 +209,21 @@ def _static_records(graph: IRGraph) -> list[dict[str, Any]]:
                     [orphan["id"]],
                 )
             )
-    # In a repo that imports a project these are "not loaded", not findings (`finding_gaps`).
-    if not graph.metadata.get("imported_projects"):
-        for item in graph.metadata.get("unresolved", []):
-            verb = _UNRESOLVED_WORDS[item["relation"]]
-            user = item["used_by"].replace(":", " ", 1).replace(":", ".")
-            records.append(
-                {
-                    "category": "unresolved",
-                    "id": item["id"],
-                    "message": f"{user} {verb} {item['kind']} {item['name']}, which is not declared",
-                    "label": f"{item['name']}: not declared",
-                    "subject_id": item["used_by"] if item["used_by"] in graph.nodes else None,
-                    "source_file": item["source_file"],
-                    "source_line": item.get("source_line"),
-                    "evidence_ids": [item["used_by"]] if item["used_by"] in graph.nodes else [],
-                }
-            )
+    for item in graph.metadata.get("unresolved", []):
+        verb = _UNRESOLVED_WORDS[item["relation"]]
+        user = item["used_by"].replace(":", " ", 1).replace(":", ".")
+        records.append(
+            {
+                "category": "unresolved",
+                "id": item["id"],
+                "message": f"{user} {verb} {item['kind']} {item['name']}, which is not declared",
+                "label": f"{item['name']}: not declared",
+                "subject_id": item["used_by"] if item["used_by"] in graph.nodes else None,
+                "source_file": item["source_file"],
+                "source_line": item.get("source_line"),
+                "evidence_ids": [item["used_by"]] if item["used_by"] in graph.nodes else [],
+            }
+        )
     return records
 
 

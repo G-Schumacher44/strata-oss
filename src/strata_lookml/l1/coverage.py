@@ -30,7 +30,7 @@ def finding_gaps(graph: IRGraph) -> dict[str, str]:
         gaps["zombie-pdt"] = "the usage facts have no content_references"
     if not coverage["schema"]:
         gaps["drift"] = "no schema facts"
-    if graph.metadata.get("imported_projects") and graph.metadata.get("unresolved"):
+    if graph.metadata.get("not_loaded") and not graph.metadata.get("unresolved"):
         gaps["unresolved"] = "the repo imports projects that Strata does not load"
     return gaps
 
@@ -45,12 +45,13 @@ def fully_checked(graph: IRGraph, categories: Iterable[str]) -> frozenset[str]:
 
 
 def not_loaded_ids(graph: IRGraph) -> frozenset[str]:
-    """Ids of the integrity failures this run would report if the missing names could not be an
-    imported project's: absent here, but not fixed."""
+    """Ids of the findings this run would report if the missing names could not be an imported
+    project's: absent here, but not fixed. A missing `extends` target is an integrity failure."""
     return frozenset(
         f"resolution:{item['kind']}:missing_extends_target:{item['name']}"
-        for item in graph.metadata.get("unresolved", [])
         if item["relation"] == "extends"
+        else item["id"]
+        for item in graph.metadata.get("not_loaded", [])
     )
 
 
@@ -84,8 +85,8 @@ def coverage_notes(graph: IRGraph) -> list[str]:
             f"what only they use: {shown}"
         )
     imported = graph.metadata.get("imported_projects", [])
-    missing = Counter(item["relation"] for item in graph.metadata.get("unresolved", []))
-    if imported and missing:
+    missing = Counter(item["relation"] for item in graph.metadata.get("not_loaded", []))
+    if missing:
         parts = ", ".join(f"{_RELATION_NOUNS[relation]} ({n})" for relation, n in missing.items())
         notes.append(
             f"{missing.total()} name(s) are not in this repo and may come from the imported "

@@ -43,7 +43,8 @@ def attach_source_lines(graph: IRGraph) -> None:
         child = graph.get_node(error.get("extended_by", ""))
         if child and "source_line" in child.attrs:
             error["source_line"] = child.attrs["source_line"]
-    for item in graph.metadata.get("unresolved", []):
+    undeclared = (graph.metadata.get(key, []) for key in ("unresolved", "not_loaded"))
+    for item in (item for items in undeclared for item in items):
         if item["relation"] == "refinement":
             line = _definition_line(
                 repo_path, item["source_file"], item["kind"], "+" + item["name"]

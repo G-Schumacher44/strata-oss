@@ -41,7 +41,9 @@ def build_artifacts(graph: IRGraph) -> dict[str, Any]:
         "schema_drift": l1["schema_drift"] if ran["schema"] else None,
         # Built from every check: an empty one is "nothing to clean up" only when all of them ran.
         "cleanup_roadmap": cleanup_roadmap(l1) or (None if gaps.keys() - {"unresolved"} else []),
-        "not_loaded": graph.metadata.get("unresolved", []),
+        "not_loaded": [
+            item for key in ("unresolved", "not_loaded") for item in graph.metadata.get(key, [])
+        ],
         "migration_impact": _migration_impact(graph),
         "validation_scope": _validation_scope(graph),
         "usage_summary": {

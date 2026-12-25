@@ -49,10 +49,10 @@ All notable changes to `strata-lookml` are documented here. The format follows
   field is an error that says what to fix. A misspelled `explore_usage` used to make every explore dead.
   Leaving out `content_references` or `pdt_builds` reports the checks that need them as not checked. A facts
   file that is missing or not JSON gives an error, not a traceback.
-- In a repo that includes files from another project (`include: "//project/..."`), a name the repo does not
-  declare is reported as not loaded, and `unresolved` as not checked. A missing `extends` target there used to fail the gate, and still
-  does when no model that includes the file also includes an imported one. Refinements and joins of imported views
-  vanished without a word.
+- In a model that includes files from another project (`include: "//project/..."`), a name the repo does not
+  declare is reported as not loaded. A missing `extends` target there used to fail the gate, and refinements
+  and joins of imported views vanished without a word. In a model without such an include, and in a file no model
+  includes, nothing is excused.
 - The Slack report says "not checked", not `$0.00`, when the usage facts have no `pdt_builds`; MCP
   `strata_pdt_costs` and `strata_usage_summary` have `builds_checked`.
 

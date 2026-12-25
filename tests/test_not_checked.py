@@ -383,20 +383,31 @@ def test_a_refinement_of_another_models_explore_is_unresolved(tmp_path):
     ]
 
 
-def test_an_import_in_one_model_does_not_excuse_a_missing_parent_in_another(tmp_path):
+def test_an_import_in_one_model_does_not_excuse_a_missing_name_elsewhere(tmp_path):
     repo = _repo(
         tmp_path,
         {
-            "a.model.lkml": 'include: "//hub/x.view"\ninclude: "a.view.lkml"\nexplore: a {}\n',
+            "a.model.lkml": 'include: "//hub/x.view"\ninclude: "a.view.lkml"\n'
+            "explore: a { join: hub_view {} }\n",
             "a.view.lkml": "view: a { extends: [hub_base] }\n",
-            "b.model.lkml": 'include: "b.view.lkml"\nexplore: b {}\n',
-            "b.view.lkml": "view: b { extends: [typo] }\n",
+            "b.model.lkml": 'include: "b.view.lkml"\nexplore: b { join: lost {} }\n',
+            "b.view.lkml": "view: b { extends: [typo_b] }\n",
+            "loose.view.lkml": "view: loose { extends: [typo_loose] }\n",
         },
     )
 
-    failures = [r["id"] for r in finding_records(build_graph(repo)) if r["category"] == "integrity"]
-    assert failures == ["resolution:view:missing_extends_target:typo"]
-    assert [u["name"] for u in _unresolved(repo)] == ["hub_base"]
+    graph = build_graph(repo)
+    failures = [r["id"] for r in finding_records(graph) if r["category"] == "integrity"]
+    assert failures == [
+        "resolution:view:missing_extends_target:typo_b",
+        "resolution:view:missing_extends_target:typo_loose",
+    ]
+    report = json.loads(_strata("check", "--repo", repo, "--json").stdout)
+    assert report["counts"]["unresolved"] == 1
+    assert "2 name(s) are not in this repo" in report["notes"][0]
+    assert [u["name"] for u in graph.metadata["unresolved"]] == ["lost"]
+    assert [u["name"] for u in graph.metadata["not_loaded"]] == ["hub_base", "hub_view"]
+    assert _strata("check", "--repo", repo, "--fail-on", "unresolved").exit_code == 1
 
 
 def _unresolved(repo):

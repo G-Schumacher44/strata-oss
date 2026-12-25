@@ -15,10 +15,9 @@ Exact Next Steps: merge fix/impact-scope-complete, after a small merge with main
 
 - `l1/coverage.py` (new) is the one source for what was not checked and why; `strata check`, `findings`, `diff`, `outputs`, triage and the workbench read it.
 - New opt-in categories, both without facts: `orphan-view` (same ids as `dead-code`, which takes them over once usage facts load) and `unresolved` (a view or explore that is named but not declared).
-- In a repo that includes `//project/...`, undeclared names are "not loaded" (`not_loaded.json`), and a missing `extends` target fails the gate only in files that no model reads next to an imported one. An acknowledged failure that turns into "not loaded" is `not_checked`, not fixed. Explore refinements are looked up per model.
+- Where a model includes `//project/...`, the undeclared names it reads are "not loaded" (`not_loaded.json`), a missing `extends` target included. Other models, and files no model includes, are not excused. An acknowledged failure that turns into "not loaded" is `not_checked`, not fixed. Explore refinements are looked up per model.
 - `l1/fixtures.py` validates usage facts: misspelled or missing sections and wrong types are errors. Whole floats and numeric content ids are accepted.
 - An artifact whose check did not run is `null`. `strata diff` does not call a finding fixed when the head was not checked for it.
-- `IR_FORMAT` 3.
 
 ### Gates
 
