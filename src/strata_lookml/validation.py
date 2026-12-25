@@ -6,7 +6,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from strata_lookml.identifiers import parse_changed
-from strata_lookml.ir.types import IRGraph, explore_key
+from strata_lookml.ir.types import IRGraph
+from strata_lookml.l1.enrich import table_consumers
 
 
 @dataclass(frozen=True)
@@ -40,8 +41,9 @@ def validation_scope(
             views.setdefault(view, set()).add(f"{item.kind}:{item.name}")
 
     explores: dict[str, dict[str, Any]] = {}
+    consumers = table_consumers(graph)
     for view in sorted(views):
-        for explore in _explores_using_view(graph, edges_by_target, view):
+        for explore in consumers.get(view, []):
             entry = explores.setdefault(
                 explore,
                 {
@@ -108,14 +110,3 @@ def _views_for_physical_table(
             if pdt:
                 views.add(pdt.name)
     return views
-
-
-def _explores_using_view(graph: IRGraph, edges_by_target: dict[str, list], view: str) -> list[str]:
-    explores: set[str] = set()
-    for edge in edges_by_target.get(f"view:{view}", []):
-        if edge.relation not in {"explore→base_view", "explore→joined_view"}:
-            continue
-        node = graph.get_node(edge.source)
-        if node and node.kind == "explore":
-            explores.add(explore_key(node.attrs.get("model", ""), node.name))
-    return sorted(explores)
