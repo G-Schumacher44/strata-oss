@@ -151,13 +151,11 @@ def build_graph_data(graph: IRGraph) -> dict[str, Any]:
             extra["pdt_dependencies"] = sorted(
                 {view_pdt[v] for v in views_for_explore if v in view_pdt}
             )
-            extra["status"] = "dead" if is_dead else "active" if usage_loaded else "unknown"
+            # Usage is recorded per model, so an explore no model includes was not checked either.
+            checked = usage_loaded and bool(model)
+            extra["status"] = "dead" if is_dead else "active" if checked else "unknown"
             color = NODE_PALETTE[
-                "explore_dead"
-                if is_dead
-                else "explore_active"
-                if usage_loaded
-                else "explore_unknown"
+                "explore_dead" if is_dead else "explore_active" if checked else "explore_unknown"
             ]
             shape = "ellipse"
             # Demand reads as size, capped so a heavy explore can't crowd its rank.

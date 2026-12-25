@@ -9,7 +9,7 @@ from typing import Any
 
 from strata_lookml.errors import InvalidInput, NotFound
 from strata_lookml.identifiers import resolve_explore, resolve_field, resolve_table
-from strata_lookml.ir.types import IRGraph, explore_id, explore_key
+from strata_lookml.ir.types import IRGraph, IRNode, explore_id, explore_key
 from strata_lookml.l1.enrich import (
     analysis_coverage,
     evidence_facts,
@@ -82,7 +82,12 @@ def strata_list_orphans(graph: IRGraph, kind: str = "all") -> list[dict[str, Any
 
 def strata_explore_deps(graph: IRGraph, explore: str, model: str | None = None) -> dict[str, Any]:
     model, explore = resolve_explore(graph, explore, model)
-    node = graph.nodes[explore_id(model, explore)]
+    return explore_node_deps(graph, graph.nodes[explore_id(model, explore)])
+
+
+def explore_node_deps(graph: IRGraph, node: IRNode) -> dict[str, Any]:
+    """`strata_explore_deps` for a node already in hand: no name to resolve, so an explore no
+    model includes is never mistaken for a same-named one that a model has."""
     joins = [
         {
             "name": join["name"],
@@ -96,8 +101,8 @@ def strata_explore_deps(graph: IRGraph, explore: str, model: str | None = None) 
         _field_count_for_view(graph, view_name) for view_name in view_names if view_name
     )
     return {
-        "model": model,
-        "explore": explore,
+        "model": node.attrs.get("model", ""),
+        "explore": node.name,
         "base_view": node.attrs.get("base_view"),
         "joins": joins,
         "resolution_chain": node.attrs.get("resolution_chain", []),

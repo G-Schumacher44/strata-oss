@@ -86,10 +86,13 @@ def _dead_code(
         node.id: explore_key(node.attrs.get("model", ""), node.name)
         for node in graph.nodes_by_kind("explore")
     }
+    # Usage is recorded per `model.explore`. An explore no model includes has no such key, so
+    # its missing usage row is not evidence of anything: not checked, so never dead.
     unqueried = {
         node_id
         for node_id, key in explores.items()
-        if (key not in usage_by_key or usage_by_key[key].query_count == 0)
+        if graph.nodes[node_id].attrs.get("model")
+        and (key not in usage_by_key or usage_by_key[key].query_count == 0)
         and content_keys is not None
         and key not in content_keys
     }

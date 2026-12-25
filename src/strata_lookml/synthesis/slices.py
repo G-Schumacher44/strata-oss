@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from strata_lookml.ir.types import IRGraph, explore_key
-from strata_lookml.mcp.tools import strata_explore_deps
+from strata_lookml.ir.types import IRGraph, explore_id, explore_key
+from strata_lookml.mcp.tools import explore_node_deps, strata_explore_deps
 
 
 def build_explore_slice(graph: IRGraph, model: str, explore: str) -> dict[str, Any]:
     """Create a compact, evidence-only slice for one explore."""
 
     key = explore_key(model, explore)
-    deps = strata_explore_deps(graph, explore, model)
+    node = graph.get_node(explore_id(model, explore))
+    deps = explore_node_deps(graph, node) if node else strata_explore_deps(graph, explore, model)
     l1 = graph.metadata.get("l1", {})
     dead_code = [
         item for item in l1.get("dead_code", []) if item.get("name") in {key, deps["base_view"]}

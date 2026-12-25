@@ -10,6 +10,7 @@ from typing import Any
 
 import networkx as nx
 
+from strata_lookml.ir.includes import files_by_model
 from strata_lookml.ir.lineage import Lineage, explore_sources, is_sql_table_ref, sql_table_refs
 from strata_lookml.ir.types import IREdge, IRGraph, IRNode, explore_id
 
@@ -94,13 +95,15 @@ def _collect_models(parsed_files: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _collect_declarations(
-    parsed_files: list[dict[str, Any]], kind: str
+    parsed_files: list[dict[str, Any]], kind: str, model: str | None = None
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """(definitions, refinements) by name. `model` is the model the files are read for; without
+    it a declaration belongs to the model file it is in, or to none."""
     definitions: dict[str, dict[str, Any]] = {}
     refinements: dict[str, list[dict[str, Any]]] = {}
     for parsed in parsed_files:
-        model_name = ""
-        if parsed.get("file_type") == "model":
+        model_name = model or ""
+        if model is None and parsed.get("file_type") == "model":
             model_name = _model_name(parsed)
         for declaration in parsed.get("declarations", []):
             if declaration.get("kind") != kind:
@@ -128,33 +131,46 @@ def _resolve_explores(parsed_files: list[dict[str, Any]]) -> _ResolvedSet:
 
     Looker names an explore `model.explore`, so two models may each declare `orders` and
     those are two explores (N9: keyed by name alone, the second became a refinement of the
-    first). Each model resolves its own explores, extends and refinements in its own
-    namespace. Explores declared outside a model file (an included `.explore.lkml`) form a
-    shared namespace every model falls back to for an `extends` base or a refinement target
-    it does not define itself; a refinement never reaches another model's explore. The IR
-    does not resolve includes, so a shared explore stays one model-less node, as before. An
-    `extends` base found in neither falls back to the one other model that defines it
-    (cross-model extends, which thelook and enterprise_mono exercise); a base two other
-    models define is ambiguous and stays a missing extends target. Each namespace resolves
-    only its own explores and the ancestors they reach, so a fallback explore it never
-    extends cannot add a resolution error.
+    first). Each model resolves, in its own namespace, the explores in its model file and in
+    every file it includes, with their extends and refinements. An explore in a file two
+    models include is therefore two explores, as in Looker, and a refinement reaches only the
+    models that include its file.
+
+    An explore in a file no model includes belongs to no model: it stays one model-less node,
+    and a refinement in such a file applies to every explore of its name. For an `extends`
+    base a model does not see, a model falls back to any non-model file, then to the one other
+    model whose file defines it (cross-model extends, which thelook and enterprise_mono
+    exercise); a base two other models define is ambiguous and stays a missing extends target.
+    Each namespace resolves only its own explores and the ancestors they reach, so a fallback
+    explore it never extends cannot add a resolution error.
     """
-    shared_defs, shared_refs = _collect_declarations(
-        [parsed for parsed in parsed_files if parsed.get("file_type") != "model"], "explore"
-    )
+    by_path = {str(parsed["path"]): parsed for parsed in parsed_files}
     by_model: dict[str, list[dict[str, Any]]] = {}
-    for parsed in parsed_files:
-        if parsed.get("file_type") == "model":
-            by_model.setdefault(_model_name(parsed), []).append(parsed)
+    seen_by_model: dict[str, dict[str, dict[str, Any]]] = {}
+    included: set[str] = set()
+    for model_path, reached in files_by_model(parsed_files).items():
+        model = _model_name(by_path[model_path])
+        by_model.setdefault(model, []).append(by_path[model_path])
+        seen_by_model.setdefault(model, {}).update((path, by_path[path]) for path in reached)
+        included.update(reached)
+
+    shared = [parsed for parsed in parsed_files if parsed.get("file_type") != "model"]
+    shared_defs, _ = _collect_declarations(shared, "explore")
+    loose_defs, loose_refs = _collect_declarations(
+        [parsed for parsed in shared if str(parsed["path"]) not in included], "explore"
+    )
     scopes: dict[str, tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]] = {}
     owners: dict[str, list[str]] = {}
     for model, files in sorted(by_model.items()):
-        defs, refs = _collect_declarations(files, "explore")
-        for name in sorted((set(refs) - set(defs)) & set(shared_defs)):
-            # Refines an included explore, not one this model defines.
-            shared_refs.setdefault(name, []).extend(refs.pop(name))
+        # Included files first: the model file's own declarations are applied on top of them.
+        defs, refs = _collect_declarations(
+            [*seen_by_model[model].values(), *files], "explore", model
+        )
+        for name in sorted((set(refs) - set(defs)) & set(loose_defs)):
+            # Refines an explore from a file no model includes, not one this model has.
+            loose_refs.setdefault(name, []).extend(refs.pop(name))
         scopes[model] = (defs, refs)
-        for name in defs:
+        for name in _collect_declarations(files, "explore")[0]:
             owners.setdefault(name, []).append(model)
 
     objects: dict[str, dict[str, Any]] = {}
@@ -180,7 +196,7 @@ def _resolve_explores(parsed_files: list[dict[str, Any]]) -> _ResolvedSet:
         for layer_defs, layer_refs in [*layers, (shared_defs, {}), (defs, refs)]:
             for name, record in layer_defs.items():
                 scope_defs[name] = record
-                scope_refs[name] = shared_refs.get(name, []) + layer_refs.get(name, [])
+                scope_refs[name] = loose_refs.get(name, []) + layer_refs.get(name, [])
         result = _resolve_named_objects(scope_defs, scope_refs, "explore", roots=set(defs))
         for name, obj in result.objects.items():
             if name in defs:
@@ -192,9 +208,9 @@ def _resolve_explores(parsed_files: list[dict[str, Any]]) -> _ResolvedSet:
                 seen_errors.add(key)
                 errors.append(error)
 
-    # The shared namespace resolves like a model's, with "" as its model: any explore exactly
-    # one model defines can be its extends base.
-    resolve_scope("", shared_defs, {})
+    # The explores of no model resolve like a model's, with "" as their model: any explore
+    # exactly one model defines can be an extends base.
+    resolve_scope("", loose_defs, {})
     for model, (defs, refs) in scopes.items():
         resolve_scope(model, defs, refs)
     # Emitted by name, then model: deterministic, and every same-named explore side by side.
@@ -352,15 +368,24 @@ def _imported_refinements(parsed_files: list[dict[str, Any]]) -> list[dict[str, 
     model: a refinement never reaches another model's explore of that name."""
     view_defs, view_refs = _collect_declarations(parsed_files, "view")
     all_defs, _ = _collect_declarations(parsed_files, "explore")
-    shared = [parsed for parsed in parsed_files if parsed.get("file_type") != "model"]
-    shared_defs, shared_refs = _collect_declarations(shared, "explore")
+    by_path = {str(parsed["path"]): parsed for parsed in parsed_files}
+    seen_by_model = files_by_model(parsed_files)
+    included = {path for reached in seen_by_model.values() for path in reached}
+    loose = [
+        parsed
+        for path, parsed in by_path.items()
+        if parsed.get("file_type") != "model" and path not in included
+    ]
+    loose_defs, loose_refs = _collect_declarations(loose, "explore")
     found = [r for name, refs in view_refs.items() if name not in view_defs for r in refs]
-    found += [r for name, refs in shared_refs.items() if name not in all_defs for r in refs]
-    for parsed in parsed_files:
-        if parsed.get("file_type") == "model":
-            defs, refs_by_name = _collect_declarations([parsed], "explore")
-            known = defs.keys() | shared_defs.keys()
-            found += [r for name, refs in refs_by_name.items() if name not in known for r in refs]
+    found += [r for name, refs in loose_refs.items() if name not in all_defs for r in refs]
+    for model_path, reached in seen_by_model.items():
+        files = [by_path[path] for path in (*reached, model_path)]
+        defs, refs_by_name = _collect_declarations(
+            files, "explore", _model_name(by_path[model_path])
+        )
+        known = defs.keys() | loose_defs.keys()
+        found += [r for name, refs in refs_by_name.items() if name not in known for r in refs]
     return found
 
 

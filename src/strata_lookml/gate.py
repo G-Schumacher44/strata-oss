@@ -334,13 +334,32 @@ def load_baseline(path: Path) -> dict[str, set[str]]:
     return baseline
 
 
+def coverage_notes(graph: IRGraph) -> list[str]:
+    """What this run could not check although it was asked to, one sentence each: a count of 0
+    beside it is not a clean result."""
+    notes: list[str] = []
+    loose = sorted(
+        f"{n.name} ({n.source_file})"
+        for n in graph.nodes_by_kind("explore")
+        if not n.attrs.get("model")
+    )
+    if loose and "dead_code" in graph.metadata.get("l1", {}):
+        shown = ", ".join(loose[:5]) + (f" and {len(loose) - 5} more" if len(loose) > 5 else "")
+        notes.append(
+            f"usage not checked for {len(loose)} explore(s) in files no model includes, nor for "
+            f"what only they use: {shown}"
+        )
+    return notes
+
+
 def evaluate_gate(
     graph: IRGraph, fail_on: set[str], baseline: dict[str, set[str]] | None = None
 ) -> dict[str, Any]:
-    """The gate result: `{passed, failures, counts}`.
+    """The gate result: `{passed, failures, counts, notes}`.
 
     Integrity failures always fail; a finding category fails only when named in `fail_on`.
     `counts` has every category; a finding category whose facts were not loaded is null.
+    `notes` says what a loaded check still could not cover (`coverage_notes`).
 
     With a `baseline`, known finding ids are subtracted before `fail_on` applies, so only new
     findings fail; integrity is never subtracted. The result then also carries `baselined` (the
@@ -361,7 +380,12 @@ def evaluate_gate(
     failures.sort(key=lambda f: (f["category"], f["id"], f["message"]))
     counts: dict[str, int | None] = {INTEGRITY: len(integrity)}
     counts.update({c: None if r is None else len(r) for c, r in findings.items()})
-    result: dict[str, Any] = {"passed": not failures, "failures": failures, "counts": counts}
+    result: dict[str, Any] = {
+        "passed": not failures,
+        "failures": failures,
+        "counts": counts,
+        "notes": coverage_notes(graph),
+    }
     if baseline is not None:
         result["baselined"] = baselined
         result["stale_baseline_ids"] = sorted(
