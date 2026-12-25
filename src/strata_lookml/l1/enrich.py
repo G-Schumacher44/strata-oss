@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import weakref
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 
+from strata_lookml.ir.lineage import Lineage
 from strata_lookml.ir.types import IRGraph, explore_key
 from strata_lookml.l1.types import (
     PDT_UNMATCHED,
@@ -79,17 +82,31 @@ def _dead_code(
             )
         )
 
+    explores = {
+        node.id: explore_key(node.attrs.get("model", ""), node.name)
+        for node in graph.nodes_by_kind("explore")
+    }
+    # Usage is recorded per `model.explore`. An explore no model includes has no such key, so
+    # its missing usage row is not evidence of anything: not checked, so never dead.
+    unqueried = {
+        node_id
+        for node_id, key in explores.items()
+        if graph.nodes[node_id].attrs.get("model")
+        and (key not in usage_by_key or usage_by_key[key].query_count == 0)
+        and content_keys is not None
+        and key not in content_keys
+    }
+    # An explore nobody queries still runs when a derived table built from it
+    # (`explore_source`) is read by an explore somebody does query.
+    lineage = Lineage(graph)
+    fed = lineage.explores_feeding_imported().union(
+        *(lineage.explores_feeding(node_id) for node_id in explores.keys() - unqueried)
+    )
     dead_explore_keys: set[str] = set()
     for node in graph.nodes_by_kind("explore"):
-        if not node.attrs.get("model"):
-            # Usage is recorded per `model.explore`. An explore no model includes has no such
-            # key, so its missing usage row is not evidence of anything: not checked.
-            continue
-        key = explore_key(node.attrs["model"], node.name)
+        key = explores[node.id]
         item = usage_by_key.get(key)
-        zero_queries = item is None or item.query_count == 0
-        not_in_content = content_keys is not None and key not in content_keys
-        if zero_queries and not_in_content:
+        if node.id in unqueried - fed:
             dead_explore_keys.add(key)
             usage_reason = (
                 "no usage row present and no content references in L1 facts"
@@ -112,15 +129,17 @@ def _dead_code(
     # Distinct from orphan views (no explore reference at all) — these are structurally
     # connected but functionally unreachable because every explore backing them is dead.
     if dead_explore_keys:
-        already_dead = {r.name for r in records if r.kind == "view"}
+        skip = {r.name for r in records if r.kind == "view"}
+        # Also in use by a refinement of an imported explore or view, whose usage is not known.
+        skip |= lineage.used_by_imported(ancestors=True)
         consumers_by_view = view_consumer_map(graph)  # built once, not per view
         for node in graph.nodes_by_kind("view"):
-            if node.name in already_dead:
+            if node.name in skip:
                 continue
-            explores = consumers_by_view.get(node.name, [])
-            if not explores:
+            consumers = consumers_by_view.get(node.name, [])
+            if not consumers:
                 continue  # orphan — handled above
-            if all(exp in dead_explore_keys for exp in explores):
+            if all(exp in dead_explore_keys for exp in consumers):
                 records.append(
                     DeadCodeEvidence(
                         id=f"dead:view:{node.name}",
@@ -129,7 +148,7 @@ def _dead_code(
                         source_file=node.source_file,
                         static_reason="view exists in resolved IR",
                         usage_reason="all referencing explores have zero queries in L1 facts",
-                        evidence_ids=[node.id] + [f"dead:explore:{exp}" for exp in explores],
+                        evidence_ids=[node.id] + [f"dead:explore:{exp}" for exp in consumers],
                     )
                 )
 
@@ -140,9 +159,9 @@ def _pdt_ledger(
     graph: IRGraph, builds: list[PDTBuild], dead_explore_keys: set[str]
 ) -> list[PDTLedgerRecord]:
     builds_by_view = {item.view: item for item in builds}
-    # DIRECT consumers only: a PDT is per-view materialization — an explore targeting a
-    # child view queries the child's own pdt:<view> node, never the parent's (round 4).
-    consumers_by_view = direct_view_consumers(graph)  # built once, not per pdt
+    consumers_by_view = table_consumers(graph)  # built once, not per pdt
+    # Read by a refinement of an imported explore or view: in use, by an explore not in the graph.
+    imported = Lineage(graph).used_by_imported(ancestors=False)
     records: list[PDTLedgerRecord] = []
     for pdt in graph.nodes_by_kind("pdt"):
         build = builds_by_view.get(pdt.name)
@@ -162,7 +181,9 @@ def _pdt_ledger(
             )
             continue
         evidence_ids = [pdt.id, f"pdt_build:{pdt.name}"]
-        if not used_by:
+        if pdt.name in imported:
+            status = "used"
+        elif not used_by:
             status = "unused"
         elif all(exp in dead_explore_keys for exp in used_by):
             # Zombie: real build facts, real consumers, but every consuming explore is
@@ -220,54 +241,59 @@ def _pdt_ledger(
     return records
 
 
-def direct_view_consumers(graph: IRGraph) -> dict[str, list[str]]:
-    """Explores that DIRECTLY target each view (base or join edges only).
+def table_consumers(graph: IRGraph) -> dict[str, list[str]]:
+    """Explores whose queries read each view's OWN table.
 
     This is the right question for anything tied to a specific view's own
     materialization — above all the PDT ledger: the resolver emits a separate
     `pdt:<view>` node per PDT-bearing view, so an explore targeting a CHILD view
     queries the child's own materialization, never the parent's. Crediting inherited
     consumers to a parent's PDT would hide a genuinely unused/zombie parent PDT behind
-    a live child (PR #25 Codex round 4). Keys are bare view names; values sorted,
-    model-qualified explore keys.
+    a live child (PR #25 Codex round 4). An explore does read the table of a view its own
+    views select from (`${view.SQL_TABLE_NAME}`, `explore_source`). Keys are bare view
+    names; values sorted, model-qualified explore keys.
     """
-    direct: dict[str, list[str]] = {}
-    for edge in graph.edges:
-        if edge.relation not in {"explore→base_view", "explore→joined_view"}:
-            continue
-        if not edge.target.startswith("view:"):
-            continue
-        node = graph.get_node(edge.source)
-        if node and node.kind == "explore":
-            direct.setdefault(edge.target.removeprefix("view:"), []).append(
-                explore_key(node.attrs.get("model", ""), node.name)
-            )
-    return {name: sorted(set(keys)) for name, keys in direct.items()}
+    return _consumers(graph, Lineage.tables_behind)
 
 
 def view_consumer_map(graph: IRGraph) -> dict[str, list[str]]:
-    """Ancestry-aware reachability: which explores keep this view ALIVE.
+    """Which explores keep this view ALIVE: every view an explore could not do without.
 
-    An explore targeting a child view reaches every ancestor in the child's
-    `resolution_chain` — the resolver's `_mark_orphans` treats ancestors as used, so
-    orphan/zombie-VIEW verdicts and the dashboard's view panel share this derivation
-    (PR #25 rounds 1–2). NOT for PDT consumer questions — those are per-materialization
-    and use `direct_view_consumers` (round 4). Two questions, two maps, one shared
-    direct core.
+    That is what `table_consumers` counts plus every ancestor (`extends`), because the
+    resolver's `_mark_orphans` treats ancestors as used, so orphan/zombie-VIEW verdicts and
+    the dashboard's view panel share this derivation (PR #25 rounds 1–2). NOT for PDT consumer
+    questions — those are per-materialization and use `table_consumers` (round 4). Two
+    questions, two maps, one shared walk (`ir.lineage.Lineage`).
     """
-    direct = direct_view_consumers(graph)
-    result: dict[str, list[str]] = {k: list(v) for k, v in direct.items()}
-    for node in graph.nodes.values():
-        if node.kind != "view":
-            continue
-        mine = direct.get(node.name)
-        if not mine:
-            continue
-        for anc in node.attrs.get("resolution_chain", []):
-            anc = anc.lstrip("+")
-            if anc and anc != node.name:
-                result.setdefault(anc, []).extend(mine)
-    return {name: sorted(set(keys)) for name, keys in result.items()}
+    return _consumers(graph, Lineage.views_behind)
+
+
+def _consumers(
+    graph: IRGraph, behind: Callable[[Lineage, Iterable[str], str], set[str]]
+) -> dict[str, list[str]]:
+    """The map for one graph, kept until another graph is asked about: the workbench asks once
+    per page and `strata outputs` once per table, all of one graph."""
+    size = (len(graph.nodes), len(graph.edges))
+    kept = _KEPT.get(behind.__name__)
+    if kept is not None and kept[0]() is graph and kept[1] == size:
+        return kept[2]
+    lineage = Lineage(graph)
+    explores: dict[tuple[str, str], set[str]] = {}
+    for node_id, views in lineage.explore_views.items():
+        node = graph.nodes[node_id]
+        model = str(node.attrs.get("model", ""))
+        for view in views:
+            explores.setdefault((view, model), set()).add(explore_key(model, node.name))
+    result: dict[str, set[str]] = {}
+    for (target, model), keys in explores.items():  # once per view and model, not per explore
+        for view in behind(lineage, [target], model):
+            result.setdefault(view, set()).update(keys)
+    consumers = {view: sorted(keys) for view, keys in result.items()}
+    _KEPT[behind.__name__] = (weakref.ref(graph), size, consumers)
+    return consumers
+
+
+_KEPT: dict[str, tuple[weakref.ref[IRGraph], tuple[int, int], dict[str, list[str]]]] = {}
 
 
 def _explores_using_view(graph: IRGraph, view: str) -> list[str]:

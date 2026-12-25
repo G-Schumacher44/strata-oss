@@ -494,6 +494,41 @@ def test_check_fails_on_resolution_error(tmp_path):
     ]
 
 
+def test_check_reports_an_unreadable_file_and_analyses_the_rest(tmp_path):
+    (tmp_path / "m.model.lkml").write_text(
+        'connection: "c"\ninclude: "*.view.lkml"\nexplore: orders { from: orders_v }\n'
+    )
+    (tmp_path / "orders.view.lkml").write_text("view: orders_v { sql_table_name: s.orders ;; }\n")
+    (tmp_path / "bad.view.lkml").write_text('view: bad {\n  label: "never closed\n}\n')
+    (tmp_path / "idle.view.lkml").write_text("view: idle {}\n")
+
+    result = run("check", "--repo", str(tmp_path), "--json")
+    assert result.returncode == 1, result.stderr
+    report = json.loads(result.stdout)
+    assert report["counts"]["integrity"] == 1
+    assert report["failures"] == [
+        {
+            "category": "integrity",
+            "id": "resolution:file:parse_error:bad.view.lkml",
+            "message": "file parse error: bad.view.lkml (line 2: unterminated string)",
+        }
+    ]
+
+    lines = run("findings", "--repo", str(tmp_path), "--format", "lines")
+    assert lines.stdout.startswith("bad.view.lkml:2: [integrity] ")
+
+    orphans = json.loads(run("query", "orphans", "--repo", str(tmp_path)).stdout)
+    assert [o["name"] for o in orphans] == ["idle"]
+    assert "(1 could not)" in orphans[0]["reason"]
+
+    # A baseline would go on hiding findings that only the unread file makes true.
+    baseline = tmp_path / "baseline.json"
+    refused = run("check", "--repo", str(tmp_path), "--write-baseline", str(baseline))
+    assert refused.returncode == 2
+    assert "bad.view.lkml" in refused.stderr
+    assert not baseline.exists()
+
+
 def test_check_fails_on_a_dir_without_lkml(tmp_path):
     result = run("check", "--repo", str(tmp_path), "--json")
 

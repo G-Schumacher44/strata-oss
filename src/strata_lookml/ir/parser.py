@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 FIELD_KINDS = {"dimension", "measure", "filter", "parameter"}
 LIST_KEYS = FIELD_KINDS | {"view", "explore", "join", "include", "dashboard", "lookml_dashboard"}
+_NEXT_PROPERTY = re.compile(r"\w+\s*:|\}")
 
 
 @dataclass(frozen=True)
@@ -25,10 +27,18 @@ class ParsedFile:
     file_type: str
     properties: dict[str, Any] = field(default_factory=dict)
     declarations: list[ParsedDeclaration] = field(default_factory=list)
+    # Set by `parse_repo` on a file it could not read; the file then has no content.
+    error: str | None = None
+    error_line: int | None = None
 
 
 class LookMLParseError(ValueError):
-    """Raised when the Phase 1 parser cannot read a LookML fixture."""
+    """Raised when the Phase 1 parser cannot read a LookML file."""
+
+    def __init__(self, source: str, detail: str, line: int) -> None:
+        super().__init__(f"{source}:{line}: {detail}")
+        self.detail = detail
+        self.line = line
 
 
 class _LookMLScanner:
@@ -38,13 +48,19 @@ class _LookMLScanner:
         self.pos = 0
 
     def parse(self) -> list[tuple[str, Any]]:
+        """The whole file. A brace that does not pair up is an error: whatever follows an extra
+        `}`, or a block that is never closed, would be dropped or land in the wrong object."""
+        entries = self._statements()
+        if not self._eof():
+            raise self._error("'}' closes nothing", self.pos)
+        return entries
+
+    def _statements(self) -> list[tuple[str, Any]]:
+        """Up to the `}` that ends this block, or the end of the file; consumes neither."""
         entries: list[tuple[str, Any]] = []
         while True:
             self._skip_space_and_comments()
-            if self._eof():
-                return entries
-            if self._peek() == "}":
-                self.pos += 1
+            if self._eof() or self._peek() == "}":
                 return entries
             entries.append(self._statement())
 
@@ -57,10 +73,11 @@ class _LookMLScanner:
 
     def _value(self, key: str) -> Any:
         self._skip_horizontal_space()
+        if _is_semicolon_terminated(key):
+            return self._semicolon_value(key)
+        self._skip_to_value()
         if self._eof():
             return ""
-        if _is_semicolon_terminated(key):
-            return self._semicolon_value()
         ch = self._peek()
         if ch == "{":
             return self._block()
@@ -68,17 +85,37 @@ class _LookMLScanner:
             return self._list()
         if ch in {'"', "'"}:
             value = self._quoted()
-            self._skip_horizontal_space()
-            if not self._eof() and self._peek() == "{":
+            if self._at_block():
                 return {"name": value, "body": self._block()}
             return value
         value = self._raw_value()
         self._skip_horizontal_space()
-        if not self._eof() and self._peek() == "{":
+        if self.text.startswith(";;", self.pos):  # a stray terminator after a plain value
+            self.pos += 2
+            return value
+        if self._at_block():
             return {"name": value, "body": self._block()}
         return value
 
-    def _semicolon_value(self) -> str:
+    def _skip_to_value(self) -> None:
+        """A value may start on a later line, unless what stands there is the next property."""
+        start = self.pos
+        self._skip_space_and_comments()
+        crossed = "\n" in self.text[start : self.pos]
+        if crossed and _NEXT_PROPERTY.match(self.text, self.pos):
+            self.pos = start
+
+    def _at_block(self) -> bool:
+        """True, at its `{`, when the value just read names a block; the brace may stand on a
+        later line."""
+        start = self.pos
+        self._skip_space_and_comments()
+        if not self._eof() and self._peek() == "{":
+            return True
+        self.pos = start
+        return False
+
+    def _semicolon_value(self, key: str) -> str:
         start = self.pos
         while not self._eof():
             if self.text.startswith(";;", self.pos):
@@ -86,13 +123,19 @@ class _LookMLScanner:
                 self.pos += 2
                 return value
             self.pos += 1
-        return self.text[start : self.pos].strip()
+        raise self._error(f"{key} has no closing ;;", start)
 
     def _block(self) -> list[tuple[str, Any]]:
+        opened = self.pos
         self._expect("{")
-        return self.parse()
+        entries = self._statements()
+        if self._eof():
+            raise self._error("'{' is never closed", opened)
+        self.pos += 1
+        return entries
 
     def _list(self) -> list[Any]:
+        opened = self.pos
         self._expect("[")
         items: list[Any] = []
         raw = ""
@@ -109,12 +152,16 @@ class _LookMLScanner:
                 if raw.strip():
                     items.extend(self._split_raw_list(raw))
                 return items
+            if ch == "#":
+                self._skip_line()
+                continue
             raw += ch
             self.pos += 1
-        raise LookMLParseError(f"{self.source}: unterminated list")
+        raise self._error("unterminated list", opened)
 
     def _quoted(self) -> str:
         quote = self._peek()
+        opened = self.pos
         self.pos += 1
         chars: list[str] = []
         while not self._eof():
@@ -127,22 +174,17 @@ class _LookMLScanner:
             if ch == quote:
                 return "".join(chars)
             chars.append(ch)
-        raise LookMLParseError(f"{self.source}: unterminated string")
+        raise self._error("unterminated string", opened)
 
     def _raw_value(self) -> str:
+        """An unquoted value: one word, so `{ type: yesno hidden: yes }` holds two properties."""
         start = self.pos
         while not self._eof():
-            if self.text.startswith(";;", self.pos):
-                value = self.text[start : self.pos].strip()
-                self.pos += 2
-                return value
             ch = self._peek()
-            if ch in "\n}":
-                return self.text[start : self.pos].strip()
-            if ch == "{":
-                return self.text[start : self.pos].strip()
+            if ch.isspace() or ch in "{}#" or self.text.startswith(";;", self.pos):
+                break
             self.pos += 1
-        return self.text[start : self.pos].strip()
+        return self.text[start : self.pos]
 
     def _read_key(self) -> str:
         start = self.pos
@@ -151,12 +193,15 @@ class _LookMLScanner:
             if ch == ":":
                 key = self.text[start : self.pos].strip()
                 if not key:
-                    raise LookMLParseError(f"{self.source}: empty key")
+                    raise self._error("empty key", start)
                 return key
             if ch in "{}\n":
                 break
             self.pos += 1
-        raise LookMLParseError(f"{self.source}: expected ':' near {self.text[start : self.pos]!r}")
+        raise self._error(f"expected ':' near {self.text[start : self.pos]!r}", start)
+
+    def _error(self, detail: str, pos: int) -> LookMLParseError:
+        return LookMLParseError(self.source, detail, self.text.count("\n", 0, pos) + 1)
 
     def _skip_space_and_comments(self) -> None:
         while not self._eof():
@@ -185,7 +230,7 @@ class _LookMLScanner:
 
     def _expect(self, text: str) -> None:
         if not self.text.startswith(text, self.pos):
-            raise LookMLParseError(f"{self.source}: expected {text!r} at offset {self.pos}")
+            raise self._error(f"expected {text!r}", self.pos)
         self.pos += len(text)
 
     def _peek(self) -> str:
@@ -237,8 +282,27 @@ def lkml_paths(repo_path: str | Path) -> list[Path]:
 
 
 def parse_repo(repo_path: str | Path) -> list[ParsedFile]:
+    """Parse every file. One that cannot be read is kept, empty, with its `error`, so the rest
+    of the repo is still analysed; the resolver reports it."""
     root = Path(repo_path)
-    return [parse_file(path, root) for path in lkml_paths(root)]
+    parsed: list[ParsedFile] = []
+    for path in lkml_paths(root):
+        try:
+            parsed.append(parse_file(path, root))
+        except LookMLParseError as exc:
+            parsed.append(_unread(path, root, exc.detail, exc.line))
+        except UnicodeDecodeError:
+            parsed.append(_unread(path, root, "not UTF-8 text", None))
+    return parsed
+
+
+def _unread(path: Path, root: Path, error: str, line: int | None) -> ParsedFile:
+    return ParsedFile(
+        path=_source_name(path, root),
+        file_type=_file_type(path),
+        error=error,
+        error_line=line,
+    )
 
 
 def _body_to_dict(entries: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -278,7 +342,7 @@ def _normalize_kind(kind: str) -> str:
 
 def _is_semicolon_terminated(key: str) -> bool:
     key = _normalize_kind(key)
-    return key.startswith("sql") or key in {"html", "expression", "sql_table_name"}
+    return key.startswith("sql") or key in {"html", "expression", "expression_custom_filter"}
 
 
 def _file_type(path: Path) -> str:

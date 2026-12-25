@@ -9,7 +9,7 @@ Commit: 1954469
 Conductor Mode: Patch — resolver: `include` is followed for explores.
 Context Budget: medium
 Context Loaded: AGENTS.md, handoff-log, ir/{resolver,parser,store}.py, l1/enrich.py, gate.py, synthesis/slices.py, mcp/tools.py, workbench/graph.py, Looker's `include` reference.
-Exact Next Steps: twin gate on the draft PR, then operator review. Merge order with the other four fixes for the 0.2.0 reading problems (fix/parse-one-line-lookml, fix/view-usage-edges, fix/explores-in-included-files, fix/say-not-checked, fix/impact-scope-complete, in that order): each stands alone on main, but all five edit this log and the changelog, and some touch the same functions, so every one after the first needs a small merge. Follow-up: views stay one global namespace (two models that include different views of one name still share one node).
+Exact Next Steps: merge fix/say-not-checked and fix/impact-scope-complete in that order; each needs a small merge with main first. Follow-up: views stay one global namespace (two models that include different views of one name still share one node).
 
 ### What changed
 

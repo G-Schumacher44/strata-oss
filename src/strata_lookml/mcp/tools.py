@@ -12,8 +12,8 @@ from strata_lookml.identifiers import resolve_explore, resolve_field, resolve_ta
 from strata_lookml.ir.types import IRGraph, IRNode, explore_id, explore_key
 from strata_lookml.l1.enrich import (
     analysis_coverage,
-    direct_view_consumers,
     evidence_facts,
+    table_consumers,
     view_consumer_map,
 )
 from strata_lookml.l1.types import project_pdt_records
@@ -223,12 +223,9 @@ def strata_impact(graph: IRGraph, physical_table: str) -> dict[str, Any]:
 
     explores: set[str] = set()
     fields: set[str] = set()
+    consumers = table_consumers(graph)
     for view in views:
-        for edge in edges_by_target.get(f"view:{view}", []):
-            if edge.relation in {"explore→base_view", "explore→joined_view"}:
-                node = graph.get_node(edge.source)
-                if node:
-                    explores.add(explore_key(node.attrs.get("model", ""), node.name))
+        explores.update(consumers.get(view, []))
         prefix = f"field:{view}."
         fields.update(
             node_id.removeprefix("field:") for node_id in graph.nodes if node_id.startswith(prefix)
@@ -610,7 +607,7 @@ def strata_object(
             upstream = {
                 "physical_table": _edge_targets(graph, node.id, "pdt→upstream", "physical_table:")
             }
-            downstream = {"explore": direct_view_consumers(graph).get(name, [])}
+            downstream = {"explore": table_consumers(graph).get(name, [])}
             ledger = graph.metadata.get("l1", {}).get("pdt_ledger", [])
             details = {"ledger": next((r for r in ledger if r.get("view") == name), None)}
 
