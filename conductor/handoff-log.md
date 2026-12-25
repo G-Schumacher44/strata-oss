@@ -4,7 +4,7 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-25 — fix/impact-scope-complete (change impact is complete: tables from SQL, scope through files and inheritance, dimension groups)
 
-Commit: pending (anchored in the next commit)
+Commit: 384b6b8
   (Latest implementation commit; the PR squash-merges.)
 Conductor Mode: Patch — resolver, validation scope and field lookups.
 Context Budget: medium
