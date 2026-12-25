@@ -104,8 +104,9 @@ def check(
 ) -> None:
     """Gate a LookML repo in CI: exit 0 pass, 1 gate failed, 2 usage error.
 
-    Always fails on integrity: a missing repo or no .lkml files, unresolved extends
-    (missing target, cycle), or a verdict that breaks the evidence contract. Findings
+    Always fails on integrity: a missing repo or no .lkml files, a file that cannot be parsed
+    (the rest is still analysed), unresolved extends (missing target, cycle), or a verdict
+    that breaks the evidence contract. Findings
     (dead code, unused/zombie PDTs, schema drift) are reported but fail only the
     categories named in --fail-on. On a legacy repo, record today's findings with
     --write-baseline FILE, commit it, then gate with --baseline FILE: only new findings fail.
