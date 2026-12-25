@@ -6,6 +6,19 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A view is no longer reported as unused, nor its stored table as an unused or zombie PDT, when it is used in
+  one of these ways: as an explore's `view_name`; through `${view.SQL_TABLE_NAME}` in the SQL of a view that is
+  itself used; through `extends` inside a refinement (which also merges the parent's fields now); as the
+  explore a native derived table is built from (`explore_source`); or by a refinement of an explore or view
+  that an imported project declares. An explore that feeds a derived table somebody queries is no longer dead.
+- `strata query impact` and `strata query scope` list the explores that read a table or view through
+  `${view.SQL_TABLE_NAME}` or `explore_source`, not only those that name the view.
+- `sql_table_name: ${view.SQL_TABLE_NAME} ;;` no longer adds a warehouse table of that name to the graph, where
+  drift reported it as missing.
+- The workbench graph draws the two new links: "SQL reads the view's table" and "built from an explore".
+
 ### Added
 
 - The PDT ledger reports build facts whose view is not a PDT in the analysed project as `unmatched`

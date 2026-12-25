@@ -275,11 +275,11 @@ def test_pdt_consumers_are_direct_not_inherited():
     An explore targeting a CHILD view keeps the parent ALIVE (ancestry map) but does NOT
     consume the parent's own PDT materialization (direct map). Pin both maps' answers for
     the fixture chain (test_model.customer -> customer_extended extends base_customer)."""
-    from strata_lookml.l1.enrich import direct_view_consumers, view_consumer_map
+    from strata_lookml.l1.enrich import table_consumers, view_consumer_map
 
     graph = build_graph(FIXTURES, FIXTURES / "usage_facts.json")
     ancestry = view_consumer_map(graph)
-    direct = direct_view_consumers(graph)
+    direct = table_consumers(graph)
 
     # Ancestry: the parent inherits the child's consumer (reachability).
     assert "test_model.customer" in ancestry.get("base_customer", [])
