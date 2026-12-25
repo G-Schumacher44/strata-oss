@@ -17,8 +17,9 @@ Exact Next Steps: all five fixes for the 0.2.0 reading problems are on main once
 - `validation_scope`: a changed view reaches explores through every view that extends it, a changed table only those that read it. `FileIndex` maps a `.lkml` path to all it declares or refines; `explore:` and `model:` are accepted.
 - `dimension_group` is a field kind. `field_node` finds the group behind `sent_date` or `days_to_reply`; drift reads `sql_start` and `sql_end` too.
 - The `strata-pr` comment uses the same file mapping.
-- `IR_FORMAT` 3.
+- A SQL Server table hint (`FROM orders (NOLOCK)`) does not make the table a function.
+- Left over from #108: a baselined name that is now "not loaded" is not listed as a stale baseline id.
 
 ### Gates
 
-pytest 803 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.
+pytest 881 passed. ruff check + format --check clean; mypy clean; `gen_reference.py --check` clean; both CONTRIBUTING `strata check` runs exit 0. Two tests fail here and on main at 0077dbb alike, because of the machine: `test_rollback_finishes_when_a_restore_fails` (run as root) and `test_provenance_never_runs_the_repos_fsmonitor_hook` (its positive control: this git does not run the hook). The new tests fail on main.

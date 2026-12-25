@@ -355,3 +355,31 @@ def test_a_child_view_overrides_part_of_an_inherited_group(tmp_path):
     child = strata_query_field(graph, "child", "sent_month")
     assert child["sql"] == "${TABLE}.sent_ts"
     assert child["type"] == "time"
+
+
+@pytest.mark.parametrize("hint", ["(NOLOCK)", "(updlock, index(ix))", "WITH (NOLOCK)"])
+def test_a_table_hint_does_not_turn_a_table_into_a_function(tmp_path, hint):
+    sql = f"SELECT * FROM orders {hint} JOIN UNNEST(tags) ON TRUE"
+    graph = build(tmp_path, {"v.view.lkml": f"view: v {{ derived_table: {{ sql: {sql} ;; }} }}\n"})
+
+    assert upstreams(graph, "v") == {"orders"}
+
+
+def test_a_changed_explore_reaches_one_that_extends_it_from_another_model(tmp_path):
+    graph = build(
+        tmp_path,
+        {
+            "a.model.lkml": "explore: shared {}\nexplore: both {}\n",
+            "b.model.lkml": "explore: child { extends: [shared] view_name: shared }\n"
+            "explore: both {}\nexplore: own { extends: [both] view_name: shared }\n",
+            "v.view.lkml": "view: shared {}\nview: both {}\n",
+        },
+    )
+
+    def scope(changed):
+        found = strata_validation_scope(graph, [changed])["explores"]
+        return sorted(f"{item['model']}.{item['explore']}" for item in found)
+
+    assert scope("explore:a.shared") == ["a.shared", "b.child"]
+    # `own` extends the `both` of its own model, not this one.
+    assert scope("explore:a.both") == ["a.both"]

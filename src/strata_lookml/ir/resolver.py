@@ -20,6 +20,12 @@ _DERIVED_SQL_KEYS = ("sql", "sql_create", "sql_step")
 _FUNCTION_FROM = re.compile(
     r"\b(?:extract|trim|substring)\s*\((?:[^()]|\([^()]*\))*?\bfrom\b", re.IGNORECASE
 )
+# A SQL Server table hint after a table name: `(NOLOCK)`, `(UPDLOCK, INDEX(ix))`.
+_TABLE_HINT = re.compile(
+    r"\s*\(\s*(?:\w+lockx?|readpast|serializable|repeatableread|snapshot"
+    r"|read(?:un)?committed|noexpand|forceseek|forcescan|index)\b(?:[^()]|\([^()]*\))*\)",
+    re.IGNORECASE,
+)
 
 
 class ResolutionError(ValueError):
@@ -797,8 +803,10 @@ def _sql_upstreams(sql: str) -> list[str]:
     }
     # The `from` of a function's own syntax names a value: `EXTRACT(DAY FROM created_at)`.
     sql = _FUNCTION_FROM.sub("(", sql)
+    sql = _TABLE_HINT.sub("", sql)
     # Unquoted identifiers: project.dataset.table (no hyphens in project name). A bare name
-    # before a bracket is a function (`FROM UNNEST(...)`), not a table.
+    # before a bracket is a function (`FROM UNNEST(...)`), not a table, unless the bracket holds
+    # a SQL Server table hint (`FROM orders (NOLOCK)`).
     unquoted = {
         name
         for name, bracket in re.findall(

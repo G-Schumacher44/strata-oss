@@ -410,6 +410,22 @@ def test_an_import_in_one_model_does_not_excuse_a_missing_name_elsewhere(tmp_pat
     assert _strata("check", "--repo", repo, "--fail-on", "unresolved").exit_code == 1
 
 
+def test_a_baselined_name_that_is_now_not_loaded_is_not_stale(tmp_path):
+    files = {
+        "a.model.lkml": 'include: "v.view.lkml"\nexplore: v { join: hub_view {} }\n',
+        "b.model.lkml": 'include: "v.view.lkml"\nexplore: v { join: lost {} }\n',
+        "v.view.lkml": "view: v {}\n",
+    }
+    repo = _repo(tmp_path, files)
+    path = tmp_path / "baseline.json"
+    write_baseline(build_graph(repo), path)
+
+    (repo / "a.model.lkml").write_text('include: "//hub/x.view"\n' + files["a.model.lkml"])
+    result = evaluate_gate(build_graph(repo), {"unresolved"}, load_baseline(path))
+    assert (result["passed"], result["counts"]["unresolved"]) == (True, 1)
+    assert result["stale_baseline_ids"] == []
+
+
 def _unresolved(repo):
     return build_graph(repo).metadata["unresolved"]
 

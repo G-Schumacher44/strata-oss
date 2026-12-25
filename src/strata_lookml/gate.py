@@ -11,7 +11,7 @@ from typing import Any
 
 from strata_lookml.errors import InvalidInput
 from strata_lookml.ir.types import IRGraph, explore_key
-from strata_lookml.l1.coverage import coverage_notes, finding_gaps, fully_checked
+from strata_lookml.l1.coverage import coverage_notes, finding_gaps, fully_checked, not_loaded_ids
 from strata_lookml.safe_paths import check_write_destination
 from strata_lookml.synthesis.slices import build_explore_slice
 from strata_lookml.synthesis.verdicts import deterministic_verdict, validate_verdict
@@ -445,5 +445,6 @@ def evaluate_gate(
                 for i in known[c]
                 - (unused_views if c in ("orphan-view", "dead-code") else found[c])
             }
+            - not_loaded_ids(graph)
         )
     return result
