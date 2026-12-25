@@ -4,7 +4,7 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-25 — fix/view-usage-edges (every way a view is used counts before it is called unused)
 
-Commit: c5935bf
+Commit: 93489e5
   (Latest implementation commit; the PR squash-merges.)
 Conductor Mode: Patch — resolver, L1 enrichment and its consumers.
 Context Budget: medium
