@@ -9,7 +9,7 @@ Commit: c5935bf
 Conductor Mode: Patch — resolver, L1 enrichment and its consumers.
 Context Budget: medium
 Context Loaded: AGENTS.md, handoff-log, ir/{resolver,types,store}.py, l1/enrich.py, mcp/tools.py, validation.py, workbench/graph.py, tests on orphans, zombies and the PDT ledger.
-Exact Next Steps: twin gate on the draft PR, then operator review. Merge order with the other four fixes for the 0.2.0 reading problems (fix/parse-one-line-lookml, fix/view-usage-edges, fix/explores-in-included-files, fix/say-not-checked, fix/impact-scope-complete, in that order): each stands alone on main, but all five edit this log and the changelog, and some touch the same functions, so every one after the first needs a small merge. Follow-up: an explore that only other explores extend is still called dead when nobody queries it by name.
+Exact Next Steps: merge fix/explores-in-included-files, fix/say-not-checked and fix/impact-scope-complete in that order; each needs a small merge with main first. Follow-up: an explore that only other explores extend is still called dead when nobody queries it by name.
 
 ### What changed
 
