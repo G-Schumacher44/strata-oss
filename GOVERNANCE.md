@@ -91,7 +91,7 @@ These are hard boundaries. Never cross them.
 - **Generic engine / private config separation.** Zero org fingerprints in the public
   engine. No internal table names, schema, proprietary SQL, or instance config.
 - **Correctness over speed.** On a large instance with dense extends chains,
-  a wrong verdict is a serious incident. Governance matters more here, not less.
+  a wrong verdict is a named incident. Governance matters more here, not less.
 - **Mine, don't marry.** Read prior art for patterns; write our own. No runtime
   dependency on immature tooling.
 - **Fail loudly on broken extends chains.** Never emit an orphan verdict on a node
