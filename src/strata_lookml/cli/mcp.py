@@ -16,7 +16,7 @@ from strata_lookml.config import _read_config, load_cache_path, load_repo_path
 def mcp() -> None:
     """Local MCP server for AI clients (Claude, Cursor, Gemini).
 
-    Exposes 18 LookML analysis tools over stdio: 17 read-only, plus
+    Exposes 19 LookML tools over stdio: 18 read-only, plus
     strata_render_chart, which writes one HTML file under ~/.strata/output/
     or /tmp/. Configure your AI client to launch `strata-mcp` via .mcp.json,
     then ask it to audit dead code, PDT costs, schema drift, or explore
@@ -50,7 +50,7 @@ def mcp_validate(as_json: bool) -> None:
     $ STRATA_REPO_PATH=tests/lookml/enterprise_mono strata mcp validate
       repo:  tests/lookml/enterprise_mono  (from STRATA_REPO_PATH env)
       ✓ repo path: exists
-      ✓ LookML parse: 41 nodes (3 models, 9 views, 12 explores, 17 fields)
+      ✓ LookML parse: 338 nodes (3 connections, 34 explores, 196 fields, ...)
       ~ IR cache: not built yet
         The server builds it on start; `strata build` pre-warms it.
       ✓ skills: 15 found

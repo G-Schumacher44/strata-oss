@@ -52,7 +52,7 @@ version: 0.1.0
 2. Check explore in dead code register — if present, flag prominently and continue (audit still useful)
 3. For each join: read the raw join block from the source `.lkml` file
 4. Check `relationship:` declared on every join — flag any missing as **HIGH RISK**
-5. Check `many_to_many` or `many_to_one` joins without a `sql_where:` or `fields:` constraint → flag as **FANOUT RISK**
+5. Check `one_to_many` or `many_to_many` joins without a `sql_where:` or `fields:` constraint → flag as **FANOUT RISK**
 6. Check for joins on the same view appearing more than once under different aliases → flag as **ALIAS AMBIGUITY**
 7. `[JUDGMENT]` Identify join chains longer than 3 hops — flag as **COMPLEXITY RISK** (harder to reason about fanout)
 8. Check for joined views with 0 fields in the explore's `fields:` list → flag as **DEAD JOIN**
@@ -84,7 +84,7 @@ version: 0.1.0
 - [ ] Join `{name}`: missing `relationship:` declaration — fanout type unknown
 
 ### FANOUT RISK
-- [ ] Join `{name}`: `many_to_one` with no field constraint — all {view} fields exposed, join may inflate {base_view} rows
+- [ ] Join `{name}`: `one_to_many` with no field constraint — all {view} fields exposed, join may inflate {base_view} rows
 
 ### DEAD JOINS
 - [ ] Join `{name}`: view `{view}` has 0 fields in explore — join fires but returns nothing useful

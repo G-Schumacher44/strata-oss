@@ -92,7 +92,7 @@ def build_pr_comment(
         )
         lines.append("")
 
-    lines.append("_Run `make ci` locally to verify all explores pass before merging._")
+    lines.append("_Run `strata check` before merging._")
     lines.append("")
     lines.append("<!-- strata-pr-comment -->")
 

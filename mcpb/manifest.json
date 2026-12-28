@@ -3,7 +3,7 @@
   "name": "strata",
   "display_name": "Strata",
   "version": "0.3.1",
-  "description": "Read-only LookML governance toolkit for Looker and BigQuery \u2014 MCP server with 18 analysis tools over a resolved LookML dependency graph.",
+  "description": "LookML governance toolkit for Looker and BigQuery \u2014 MCP server with 19 tools (18 read-only, plus a chart writer) over a resolved LookML dependency graph.",
   "author": {
     "name": "Garrett Schumacher",
     "email": "me@garrettschumacher.com",

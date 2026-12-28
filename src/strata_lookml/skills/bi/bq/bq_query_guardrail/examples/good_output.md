@@ -2,7 +2,7 @@
 
 ## Guardrail Result: APPROVED
 
-**Estimated cost:** 2.14 GB (~$0.01 at $5/TB)
+**Estimated cost:** 2.14 GB (~$0.01 at the fixed $5 per TB rate built into Strata)
 
 ## Checks
 - [x] Cost within threshold (2.14 GB / limit 100 GB)

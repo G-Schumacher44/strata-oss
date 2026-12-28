@@ -32,7 +32,7 @@ version: 0.1.0
 ## Allowed Tools
 
 - `strata_mcp.strata_query_field` — inspect individual field SQL and tags
-- `strata_mcp.strata_explore_deps` — find explores that reference this view
+- `strata_mcp.strata_object` — with `kind="view"`, find explores that reference this view (`downstream`)
 - `strata_mcp.strata_dead_code_register` — check if view or its explores are dead
 - `strata_mcp.strata_impact` — get all fields and explores impacted by this view's table
 - file read: view `.lkml` source file
@@ -60,7 +60,7 @@ version: 0.1.0
 7. Check `refinements` (`+view_name`): confirm base view exists
 8. `[JUDGMENT]` Tag coverage: fields with no `tags:` on a view > 20 fields → flag **LOW OBSERVABILITY**
 9. Check if view appears in dead code register — flag prominently
-10. List explores that reference this view (from `strata_explore_deps` or IR traversal)
+10. List explores that reference this view (from `strata_object(kind="view", name=view)`)
 
 ---
 

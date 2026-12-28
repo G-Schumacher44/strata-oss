@@ -5,11 +5,14 @@ Thanks for your interest. Strata is a deterministic LookML governance engine —
 ## Quick start
 
 ```bash
-git clone https://github.com/G-Schumacher44/strata-oss.git
+git clone --recurse-submodules https://github.com/G-Schumacher44/strata-oss.git
 cd strata-oss
 pip install -e ".[dev]"
 pre-commit install
 ```
+
+The `gcs_analytics` and `thelook` playgrounds are submodules. If you cloned without them, run
+`git submodule update --init --recursive`.
 
 ## Core constraints
 
@@ -25,9 +28,13 @@ These are non-negotiable:
 ### Linting and type checking
 
 ```bash
-strata lint                   # ruff check + mypy
-strata lint --fix --format    # auto-fix safe violations + format
+ruff check src/ tests/ scripts/
+ruff format --check src/ tests/ scripts/
+mypy src/strata_lookml --ignore-missing-imports
 ```
+
+These are the commands CI runs. To fix what can be fixed automatically, run
+`ruff check --fix src/ tests/ scripts/` and `ruff format src/ tests/ scripts/`.
 
 ### Running tests
 
@@ -59,7 +66,7 @@ strata check \
 
 1. Fork the repo and create a branch from `main`.
 2. Make your changes, following the constraints above.
-3. Run `strata lint`, `pytest`, and both `strata check` invocations.
+3. Run the lint and type checks, `pytest`, and both `strata check` invocations.
 4. Open a PR and fill out the pull request template.
 5. A maintainer will review. CI must be green before merge.
 

@@ -8,7 +8,8 @@ Strata changes should preserve the deterministic core:
 - Do not commit secrets, generated outputs, local token files, or organization
   specific fixtures.
 
-Run before opening a PR:
+Run before opening a PR (`gcs_analytics` is a submodule, so fetch it first with
+`git submodule update --init --recursive`):
 
 ```bash
 python -m pytest   # includes tests/test_scenarios.py, the playground scenario assertions

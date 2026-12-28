@@ -12,8 +12,8 @@ pip install strata-lookml    # or, from a clone: pip install -e ".[dev]"
 strata mcp validate          # confirms repo path, IR cache, skills, token
 ```
 
-Config resolution: `STRATA_REPO_PATH` env → `~/.strata/config.json` → cwd.
-Run `strata mcp config` to see exactly what will be used.
+Pass `--repo` or set `STRATA_REPO_PATH`. Which commands also read `~/.strata/config.json` is in the
+[CLI reference](./cli-guide.md#configuration). `strata mcp config` shows what the MCP server will use.
 
 ---
 
@@ -51,7 +51,7 @@ strata outputs \
   --out output/my-repo
 ```
 
-Writes 8 JSON files to `output/my-repo/` — see [CLI reference](./cli-guide.md#output-artifacts).
+Writes 9 JSON files to `output/my-repo/` — see [CLI reference](./cli-guide.md#output-artifacts).
 
 ### 3 — Workbench
 
@@ -87,9 +87,10 @@ strata_dead_code_register → full list with static + usage evidence
 strata_explore_deps       → for each dead explore: verify joins
 ```
 
-**Dual-evidence rule:** only flag for removal when both `static_reason` (structural orphan)
-and `usage_reason` (zero queries) are present. Extends chains can make views look orphaned
-when they aren't.
+**Dual-evidence rule:** every record carries both reasons, so read what `static_reason` says.
+"not used as an explore base ..." means no explore uses the view. "exists in resolved IR" only
+means it was found, and the verdict rests on `usage_reason`. Check the usage window, and that the
+usage facts are complete, before you remove it.
 
 **Artifact:** `output/dead_code_register.json`
 
@@ -102,12 +103,13 @@ Use for: cost reduction, quarterly review, any time BigQuery bills spike.
 **MCP tool sequence:**
 ```
 strata_usage_summary  → pdt_count, unused_pdt_count
-strata_pdt_costs      → sorted by cost; status="unused" = zombie candidate
-strata_impact         → which views/explores depend on the zombie's physical table
+strata_pdt_costs      → sorted by view name: sort by estimated_cost_usd yourself;
+                        act on status "zombie" and "unused"
+                        used_by_explores lists the consumers
 ```
 
-A zombie PDT is `status: "unused"` OR backed exclusively by explores in the dead code
-register. Confirm with the explore team before deleting.
+`status: "zombie"` means every explore that uses the PDT is dead. `status: "unused"` means no
+explore uses it. Confirm with the explore team before deleting.
 
 **Artifact:** `output/pdt_ledger.json`
 
@@ -123,15 +125,15 @@ Use for: post-migration validation, pre-deploy gate, after any warehouse rename 
 **MCP tool sequence:**
 ```
 strata_usage_summary  → schema_drift_count > 0 → proceed
-strata_schema_drift   → list by kind: missing_column (real) vs missing_table (possible CTE FP)
+strata_schema_drift   → list by kind: missing_column vs missing_table
 strata_query_field    → for each missing_column: inspect field SQL to confirm column name
 ```
 
 `missing_column` = silent breakage — field SQL references `${TABLE}.column_name` but
 column doesn't exist in warehouse. Fix before next deploy.
 
-`missing_table` = often CTE false positives in PDT SQL. Check `source_file`: if it's a
-PDT with nested CTEs, treat `missing_table` as a false positive.
+`missing_table` = the table is not in your schema facts: dropped, renamed, or not exported.
+Check the warehouse before you dismiss it.
 
 **Artifact:** `output/schema_drift.json`
 
@@ -174,7 +176,7 @@ Zombie: $[X]/30d — [PDT names with backing explore]
 Active: $[X]/30d
 
 ### Schema Drift
-[N] real column drift hits, [N] false positives
+[N] missing columns, [N] missing tables
 - `view_name` → `table.column` — missing_column
 
 ### Recommended Actions
@@ -198,12 +200,11 @@ Stop immediately and report when:
 
 ## Agentic Delegation
 
-Point an agent at the governance skills for autonomous runs:
+Point an agent at these governance guides for autonomous runs. They are plain files, not skills, so
+`strata skill` does not list them:
 
-```
-skills/governance/strata_workflow.md        — step-by-step pipeline + MCP tool sequences
-skills/governance/strata_agentic_runbook.md — agent execution rules + findings format
-```
+- [`strata_workflow.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/src/strata_lookml/skills/governance/strata_workflow.md): step-by-step pipeline and MCP tool sequences
+- [`strata_agentic_runbook.md`](https://github.com/G-Schumacher44/strata-oss/blob/main/src/strata_lookml/skills/governance/strata_agentic_runbook.md): agent execution rules and findings format
 
 The agent reads the runbook on Turn 1, runs the gate, investigates, and writes a findings
 report in the format above. Review asynchronously.

@@ -27,11 +27,14 @@ LookML repository or warehouse control plane.
   network access.
 - Live Looker runs are opt-in via `--looker-url` after `strata auth login`.
 - Strata does not write to Looker or BigQuery, and never modifies `.lkml` files. It
-  does write local files. Outside the LookML checkout: the IR cache (from the MCP
-  server or `strata build`, at `~/.strata/cache/<repo-name>-<hash>.db`, directory
-  0700 and file 0600, unless `STRATA_CACHE_PATH` / `--cache` is set). Inside it:
-  `conductor/` files (`strata bootstrap`, `strata conductor`, `strata validate`'s
-  log) and `strata bootstrap`'s agent/MCP config files. `strata clean` deletes the
+  does write local files. Outside the LookML checkout, under `~/.strata/`: the IR cache
+  (`~/.strata/cache/<repo-name>-<hash>.db`, directory 0700 and file 0600, unless
+  `STRATA_CACHE_PATH` / `--cache` is set), acknowledgements (`triage/`), the
+  `strata validate` log (`logs/`), charts from the MCP server (`output/`), `config.json`
+  and the Looker token (`tokens.json`). Inside the checkout: `conductor/` files
+  (`strata bootstrap`, `strata conductor`), `strata bootstrap`'s agent and MCP config
+  files and `.gitignore` block, and a baseline if you write one there. Commands with an
+  `--out` option write where you point them. `strata clean` deletes the
   repo's cache entry and any legacy in-repo `strata_ir.db`. The full list is in
   [Security Hardening](./security-hardening.md#what-strata-reads-and-writes).
 - Local listeners: `strata workbench` (alias `strata dashboard`) serves on `127.0.0.1` (default port 8765);

@@ -5,16 +5,17 @@
 | Workflow | Trigger | What it does |
 |---|---|---|
 | [`strata-ci.yml`](workflows/strata-ci.yml) | Push/PR to `dev`, `main` | Full test suite, fixture checks across all 3 playgrounds, MCP preflight, generate-schema dry run |
-| [`strata-pr.yml`](workflows/strata-pr.yml) | PR touching `*.lkml` | **StrataBot** — posts LookML impact analysis as a PR comment |
+| [`strata-pr.yml`](workflows/strata-pr.yml) | Every PR | **StrataBot** — posts LookML impact analysis as a PR comment, or "No LookML files modified" |
 | [`strata-weekly.yml`](workflows/strata-weekly.yml) | Monday 08:00 UTC (or manual) | Runs governance check + outputs against all 3 playgrounds; notification dry run |
 | [`release.yml`](workflows/release.yml) | Tag push (`v*.*.*`) | Builds wheel + sdist via hatchling, publishes to PyPI (trusted publishing), then to the official MCP Registry via GitHub OIDC (`mcp-publisher`, pinned and cosign-verified; no manual `mcp-publisher` run), then creates GitHub Release with generated notes |
-| [`sync-public.yml`](workflows/sync-public.yml) | Manual (`workflow_dispatch`) | Dry-run sync plan to public OSS remote — configure `strata-oss` remote before enabling push |
+| [`review-gate.yml`](workflows/review-gate.yml) | PR opened, updated, reopened or marked ready | Runs the `review-pantheon` review action when the repo variable `REVIEW_GATE_ENABLED` is `true`; skips drafts and Dependabot PRs |
+| [`setup-oss.yml`](workflows/setup-oss.yml) | Manual (`workflow_dispatch`) | Creates or updates the repo's issue labels and topics |
 
 ---
 
 ## StrataBot — LookML PR Impact Analysis
 
-`strata-pr.yml` posts an automated comment on any PR that touches `.lkml` files. It runs
+`strata-pr.yml` posts an automated comment on every PR. When `.lkml` files changed, it runs
 `strata_validation_scope` against the changed files and reports which explores are in the
 minimum revalidation set.
 
@@ -41,15 +42,9 @@ Changed files: `views/orders.view.lkml`, `views/users.view.lkml`
 
 ### Enabling StrataBot on your repo
 
-The workflow fires automatically when `.lkml` files change. No setup required beyond having
-the workflow file present. For offline fixture mode, no additional secrets are needed.
-
-For live Looker enrichment (query counts in the impact comment), set:
-
-| Secret | Value |
-|---|---|
-| `LOOKER_URL` | Your Looker instance URL |
-| `LOOKER_TOKEN` | OAuth token from `strata auth login` |
+The workflow works in this repo as is. It installs this checkout and runs a script from it, so
+to use it elsewhere, install `strata-lookml` from PyPI in the install step and copy
+`scripts/pr_comment.py` into your repo.
 
 ---
 
@@ -58,8 +53,7 @@ For live Looker enrichment (query counts in the impact comment), set:
 | Secret | Used by | Notes |
 |---|---|---|
 | `GITHUB_TOKEN` | All workflows | Auto-provided by GitHub Actions |
-| `LOOKER_URL` | `strata-weekly.yml` (live mode) | Optional — omit for fixture-only runs |
-| `LOOKER_TOKEN` | `strata-weekly.yml` (live mode) | Optional — omit for fixture-only runs |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `review-gate.yml` | Only when `REVIEW_GATE_ENABLED` is `true` |
 
-All CI steps that use the included playground fixtures run fully offline — no secrets needed
-beyond the auto-provided `GITHUB_TOKEN`.
+The Strata workflows never connect to Looker or BigQuery. They run on the included playground
+fixtures and need no secret beyond the auto-provided `GITHUB_TOKEN`.

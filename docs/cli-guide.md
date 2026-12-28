@@ -6,7 +6,29 @@ Install with `pip install strata-lookml` (or run any command as `uvx --from stra
 
 ## Command Summary
 
-The complete command and option list is generated from the CLI itself: see [reference.md](reference.md#cli).
+19 commands. Every option is in [reference.md](reference.md#cli), which is generated from the CLI itself.
+
+| Command | What it does |
+|---|---|
+| `strata ack` | Acknowledge findings by id (stored in `~/.strata/triage/`, never in the repo) |
+| `strata auth` | Authenticate with Looker and manage local OAuth tokens |
+| `strata bootstrap` | Scaffold Strata into a repo — conductor/, .mcp.json, config |
+| `strata build` | Parse LookML and write the IR cache (`~/.strata/cache/`) |
+| `strata chart` | Render charts to self-contained HTML |
+| `strata check` | Offline governance gates — dead code, drift, PDT, verdict validation |
+| `strata clean` | Remove the `output/` directories `strata outputs` wrote, the repo's IR cache entry, legacy in-repo `strata_ir.db`, `__pycache__` |
+| `strata conductor` | Manage slice-based agent workflow and handoffs |
+| `strata diff` | Findings a branch introduces or fixes, against production usage |
+| `strata dashboard` | Alias of `strata workbench`; `--out DIR` writes the workbench as one static, read-only HTML file |
+| `strata findings` | List findings with triage status — table, `file:line:` lines for fzf/vim, or JSON |
+| `strata generate-schema` | Pull BigQuery INFORMATION_SCHEMA facts for drift checks |
+| `strata mcp` | Run, validate, and inspect MCP server configuration |
+| `strata outputs` | Write 9 JSON artifacts to an output directory |
+| `strata query` | Inspect the IR from the terminal |
+| `strata skill` | List bundled skills or print a skill procedure |
+| `strata unack` | Withdraw acknowledgements by id |
+| `strata validate` | Conductor spine check — handoff format, active slice, replay facts |
+| `strata workbench` | Serve the local triage workbench (findings, overview, a page per object) |
 
 ---
 
@@ -128,11 +150,15 @@ strata clean --repo /path/to/your/lookml   # the repo's ~/.strata/cache entry, p
 
 ## Configuration
 
-Strata resolves config in this order for most commands:
+`--repo` wins, then the `STRATA_REPO_PATH` env var. If neither is set, it depends on the command:
 
-1. `STRATA_REPO_PATH` env var
-2. `~/.strata/config.json` → `{ "repo_path": "/path/to/your/lookml" }`
-3. Current working directory
+| Commands | Fallback |
+|---|---|
+| `query`, `findings`, `ack`, `unack`, `validate`, `mcp` | `~/.strata/config.json` → `{ "repo_path": "/path/to/your/lookml" }`, then the current directory |
+| `check`, `diff`, `clean`, `bootstrap`, `conductor` | The current directory |
+| `build`, `outputs`, `workbench`, `dashboard`, `generate-schema` | None: exits 2 and asks for `--repo` |
+
+`validate` takes `--project-root` instead of `--repo`. `mcp run` and `mcp validate` have no `--repo`.
 
 `strata bootstrap` creates `~/.strata/config.json` during setup.
 
@@ -143,15 +169,19 @@ Strata resolves config in this order for most commands:
 | Variable | Used by | Description |
 |---|---|---|
 | `STRATA_REPO_PATH` | MCP server, CLI | Path to the LookML repo |
-| `STRATA_USAGE_FIXTURE` | MCP server | Usage facts JSON for L1 enrichment |
-| `STRATA_SCHEMA_FIXTURE` | MCP server | Schema facts JSON for drift detection |
+| `STRATA_USAGE_FIXTURE` | MCP server, every command with `--usage-fixture` | Usage facts JSON for L1 enrichment |
+| `STRATA_SCHEMA_FIXTURE` | MCP server, every command with `--schema-fixture` | Schema facts JSON for drift detection |
 | `STRATA_CACHE_PATH` | MCP server, `strata build`, `strata mcp` | Override the IR cache path (default `~/.strata/cache/<repo-name>-<hash>.db`) |
 | `STRATA_SKILLS_PATH` | MCP server | Override bundled skills directory |
 | `STRATA_CHARTS_PATH` | MCP server | Override bundled chart templates |
 | `STRATA_CONDUCTOR_PATH` | MCP server | Override conductor directory path |
 | `CONDUCTOR_PROJECT_ROOT` | `strata validate` | Project root for spine validation |
 | `STRATA_BQ_PROJECT` | `strata generate-schema`, BQ skills | GCP project for 2-part table names (`dataset.table`); not needed when LookML uses fully-qualified 3-part names — gcloud default project is used otherwise |
-| `STRATA_COST_THRESHOLD_GB` | `bq_query_guardrail` (grain_validator, sql_builder, sql_optimizer) | Max GB before dry-run halts on actual SQL queries — does not apply to INFORMATION_SCHEMA metadata calls (default: 100 GB) |
+| `STRATA_COST_THRESHOLD_GB` | `bq_query_guardrail` (grain_validator, sql_builder, sql_optimizer) | Max GB these skills tell an agent to allow for a dry run (default: 100 GB). No Strata code enforces it, so do not rely on it as a cost limit |
+| `STRATA_WORKBENCH_URL` | `strata findings`, `strata check`, `strata workbench`, MCP server | Base URL for links to workbench pages (same as `--workbench-url`) |
+| `LOOKER_URL` | `strata auth login` | Looker UI host URL (same as `--looker-url`) |
+| `LOOKER_API_URL` | `strata auth login` | Looker API host URL (same as `--api-url`) |
+| `CONDUCTOR_VALIDATION_LOG` | `strata validate` | Override the validation log path (default `~/.strata/logs/validation-<repo-name>-<hash>.log`) |
 | `STRATA_HANDOFF_TTL_DAYS` | `strata validate` | Max age of handoff log before TTL warning (default: 14) |
 
 ---
@@ -159,7 +189,7 @@ Strata resolves config in this order for most commands:
 ## Output Artifacts
 
 `strata outputs` writes 9 JSON files per run. One whose check did not run holds `null`; `[]` means the
-check ran and found nothing.
+check ran and found nothing. The output is deterministic: the same repo and facts give the same files.
 
 | File | Content |
 |---|---|
@@ -168,10 +198,27 @@ check ran and found nothing.
 | `dead_code_register.json` | Dead explores + orphan views + zombie views with dual evidence |
 | `pdt_ledger.json` | All PDTs: build counts, costs, explore backers, status |
 | `schema_drift.json` | Missing column/table hits with field → table → source traceability |
-| `migration_impact.json` | Blast radius per explore (fields, joins, content) |
-| `cleanup_roadmap.json` | Prioritized cleanup steps with cost/risk labels |
+| `migration_impact.json` | One entry per physical table: the views, explores and fields that read it |
+| `cleanup_roadmap.json` | Cleanup steps in order: dead code, PDTs (with cost), schema drift |
 | `not_loaded.json` | Views and explores named in the repo but not declared in it, with file and line |
-| `validation_scope.json` | What was and wasn't validated, offline tier, fixture period |
+| `validation_scope.json` | `changed`, `explores` and `unmatched` for the objects in `--validation-scope-fixture`; empty without it |
+
+---
+
+## Exit Codes And Errors
+
+Exit codes: `0` success, `1` failure (not found, invalid input, missing repo or no `.lkml`
+files, failed gate), `2` usage error (unknown option, missing argument). Errors go to stderr as
+`Error: <message>` with a `Hint: <next step>` line when there is one. Commands that print JSON
+(`strata query ...`, `strata build --json`, `strata auth status`) also print the error to stdout
+as JSON, so scripts can branch on `code`:
+
+```json
+{"error": "field not found: orders.nope", "code": "not_found", "hint": "Search field names with strata_find_field (CLI: strata query find-field)."}
+```
+
+`code` is `not_found` or `invalid_input`; `hint` may be `null`. Over MCP the same failures come
+back as tool errors (`isError: true`) with the message and hint as text.
 
 ---
 

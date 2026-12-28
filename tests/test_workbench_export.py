@@ -596,7 +596,7 @@ def test_page_takes_the_title_and_main_and_refuses_a_bare_error(
 
 # --- size and speed, measured at scale (spec §6b Q4) ---------------------------------------------
 
-# Measured 2026-11-08 (recorded in the README): large 14.8 MB, very large 35.7 MB; render time
+# Measured 2026-11-08 (recorded in docs/workbench.md): large 14.8 MB, very large 35.7 MB; render time
 # on an M4 Mac mini 2.8 s / 16.1 s, on the CI runner (ubuntu-latest, Python 3.11) very large
 # 48.3 s, about 3x the mini, so large there is about 8.3 s. Bytes are deterministic and capped
 # at 1.5x. Time is capped at 1.5x the slowest machine that runs the suite (CI): a page-count

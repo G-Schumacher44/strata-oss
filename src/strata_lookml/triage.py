@@ -1,6 +1,6 @@
-"""Triage state for the workbench and TUI: which findings an engineer has acknowledged.
+"""Triage state for the workbench and `strata findings`: which findings an engineer has acknowledged.
 
-Plain Python, front-end agnostic: the web workbench and the TUI both read `triage_rows`, and
+Plain Python, front-end agnostic: the web workbench and the CLI both read `triage_rows`, and
 neither this module nor `links` may import an HTTP server, a renderer or a TUI toolkit
 (tests/test_triage.py guards the import graph).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Governance investigation driver — calls all 10 MCP tools against a playground.
-Tests tool correctness and prints a human-readable findings report.
+Governance investigation driver — calls 10 of the MCP tools against a playground.
+Checks dead-code and PDT cost totals and prints a human-readable findings report.
 
 Usage:
     python scripts/test_mcp_live.py [--playground enterprise_mono|gcs_analytics|thelook]

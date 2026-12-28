@@ -2,26 +2,21 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-28 — release/0.3.1 (fixes and version change for 0.3.1)
+## Date: 2026-12-28 — claude/shorter-readme (corrected docs, shorter README, demo)
 
-Commit: 356a35c
-  (Latest implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — small fixes with tests, no new command or option.
+Commit: 3fd1f48
+  (The base, v0.3.1; the PR squash-merges.)
+Conductor Mode: Patch — documentation, help text and doc tests. No behavior change.
 Context Budget: medium
-Context Loaded: AGENTS.md, handoff-log, provenance.py, safe_paths.py, ir/parser.py, l1/looker.py, pr_report.py, validate.py.
-Exact Next Steps: operator review and merge, then the operator pushes the `v0.3.1` tag the same day. The tag publishes to PyPI, the GitHub Release and the MCP registry.
+Context Loaded: AGENTS.md, handoff-log, README, docs/, the CLI help and the MCP tool list.
+Exact Next Steps: operator review and merge. PyPI shows the new README from the next release.
 
 ### What changed
 
-- `provenance.py`: one `run_git` for every call on the analysed repo, used by `validate` too.
-- `safe_paths.write_text_no_follow` now writes the `--out` files and new conductor slices.
-- `validate` fails or warns when git could not check the handoff commit.
-- `provenance.py` gives no answer when git cannot apply its settings (before Git 2.31, on a project with its own filters).
-- The parser skips links to files that are not LookML and carries on past unreadable ones.
-- A live query at the row limit is an error.
-- `strata-ci.yml` runs with a read-only token.
-- 0.3.1 in every version field that `release.yml` checks: `pyproject.toml`, `mcpb/manifest.json`, `mcpb/pyproject.toml` (and its `strata-lookml==` pin) and `server.json`.
+- Docs, help text and bundled skills match the released behavior.
+- The README is about 120 lines with a demo recording. Its detail moved to `docs/`: getting started, how it works, CI, workbench, MCP tools and skills, charts.
+- `tests/test_docs_consistency.py` checks the tool, skill and command tables where they now live, and that links to files in the repo resolve.
 
 ### Gates
 
-New `tests/test_analysed_checkout.py`. pytest 906 passed. ruff, format, mypy and `gen_reference.py --check` clean. Five tests fail on the machine used here and on main alike, and pass in CI: one in `test_bootstrap.py`, one in `test_diff.py`, one in `test_workbench_triage_post.py` and the two package-version tests in `test_mcp_server.py`.
+ruff, format and mypy clean. Every Strata command in the README was run from a fresh clone.

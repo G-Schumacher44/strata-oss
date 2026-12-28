@@ -4,11 +4,13 @@ Run fully offline — no Looker instance, no BigQuery credentials.
 
 ```bash
 python -m pytest          # full suite
-python -m pytest -k cli   # one file
+python -m pytest tests/test_cli.py   # one file
 python -m pytest -x       # stop on first failure
 ```
 
 ## Test files
+
+The main ones. The others say what they cover in the docstring at the top of the file.
 
 | File | What it covers |
 |---|---|
@@ -51,11 +53,11 @@ python -m pytest -x       # stop on first failure
 | `playground_usage_facts.json` | Usage facts for thelook playground |
 | `playground_schema_facts.json` | Schema facts for thelook playground |
 
-**LookML playgrounds** live in `tests/lookml/` (git submodules):
+**LookML playgrounds** live in `tests/lookml/` (`gcs_analytics` and `thelook` are git submodules, the others are in-tree):
 - `enterprise_mono` — 19 models, 34 explores, cross-model extends, 3 legacy clusters
 - `gcs_analytics` — gold/silver BQ layer, mixed active and legacy
 - `thelook` — Looker's public demo repo, structural baseline
-- `twin_models` — two models that each declare an `orders` explore (in-tree, not a submodule; N9)
+- `twin_models` — two models that each declare an `orders` explore (N9)
 
 ## Adding tests
 

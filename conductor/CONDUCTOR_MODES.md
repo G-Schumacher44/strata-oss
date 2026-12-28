@@ -71,9 +71,7 @@ MCP tools, test suites, governance doc updates tied to a phase.
 8. `git status --short --branch`
 
 **Optional reads:**
-- `conductor/tracks.md` when active track status changes
-- `intent.md` when the work touches architecture or layer boundaries
-- `GOVERNANCE.md` when rules are in question
+- `GOVERNANCE.md` when rules are in question, or the work touches architecture or layer boundaries
 
 **Forbidden without written reason:**
 - Reading every slice in `conductor/`
@@ -94,15 +92,13 @@ dependency, cross-repo coordination, governance policy update.
 
 **Required reads:**
 1. Full authority order from `AGENTS.md`
-2. `intent.md`
-3. `conductor/CONDUCTOR_MODES.md`
-4. `conductor/index.md`
-5. `conductor/README.md`
-6. active slice or new slice draft
-7. `conductor/tracks.md`
-8. `conductor/handoff-log.md` — latest block
-9. relevant `docs/` files
-10. relevant code seams before implementation
+2. `conductor/CONDUCTOR_MODES.md`
+3. `conductor/index.md`
+4. `conductor/README.md`
+5. active slice or new slice draft
+6. `conductor/handoff-log.md` — latest block
+7. relevant `docs/` files
+8. relevant code seams before implementation
 
 **Expected output:**
 - Updated governing docs before implementation
@@ -167,7 +163,7 @@ Escalate to Full Conductor Mode when:
 - A new external dependency is being introduced
 - The lkml vendor pin is being updated
 - Cross-repo coordination is required (WP integration, open-source pathway)
-- Root governance docs (`AGENTS.md`, `intent.md`, `GOVERNANCE.md`) change
+- Root governance docs (`AGENTS.md`, `GOVERNANCE.md`) change
 - The agent cannot explain which layer owns the decision
 
 ---

@@ -71,7 +71,7 @@ version: 0.1.0
 ```markdown
 ## Guardrail Result: APPROVED / BLOCKED
 
-**Estimated cost:** X.XX GB (~$Y.YY at $5/TB)
+**Estimated cost:** X.XX GB (~$Y.YY at the fixed $5 per TB rate built into Strata)
 
 ## Checks
 - [ ] Cost within threshold (X GB / limit Y GB)

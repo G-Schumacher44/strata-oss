@@ -2,7 +2,7 @@
 
 **Layer:** MCP server (exposes L0–L1 to the IDE)
 **Full governance:** `GOVERNANCE.md`
-**Authority:** `AGENTS.md` (root) → `intent.md` → `conductor/index.md` → active slice → this file
+**Authority:** `AGENTS.md` (root) → `conductor/index.md` → active slice → this file
 
 ---
 
@@ -44,12 +44,12 @@ Use `strata_list_skills()` first to pick a skill — compact metadata only, no t
 Call `strata_skill(name)` only for the skill you intend to execute.
 
 `strata_render_chart`: `spec_yaml` is a Vega-Lite YAML spec with data fields filled and
-`data_json` is a JSON array of row objects. Output is a self-contained HTML file (Vega-Lite via
-CDN, no install required).
+`data_json` is a JSON array of row objects. Output is a self-contained HTML file
+(Vega, Vega-Lite and vega-embed inlined from the package; no network).
 
 Config via `STRATA_REPO_PATH` env var or `~/.strata/config.json`.
-Optional fixture-backed L1 via `STRATA_USAGE_FIXTURE`.
-Override toolkit root via `STRATA_TOOLKIT_PATH` (skills and chart templates resolve from here).
+Optional fixture-backed L1 via `STRATA_USAGE_FIXTURE` and `STRATA_SCHEMA_FIXTURE`.
+Override bundled paths via `STRATA_SKILLS_PATH`, `STRATA_CHARTS_PATH` and `STRATA_CONDUCTOR_PATH`.
 
 ## Adding new tools
 

@@ -28,7 +28,7 @@ Choose mode before widening context. Use the smallest mode that covers the work.
 | Mode | When to use | Context loaded |
 |---|---|---|
 | **Patch** | Bug fix, one-file change, doc update | AGENTS.md + affected file + handoff-log latest block |
-| **Slice** | Bounded feature work, one slice spec | AGENTS.md + intent.md + index.md + active slice + handoff-log |
+| **Slice** | Bounded feature work, one slice spec | AGENTS.md + index.md + active slice + handoff-log |
 | **Full Conductor** | Cross-cutting change, new layer, API boundary change | Everything in reading order |
 | **Audit** | Review only, no implementation | Read-only pass; no commits |
 
@@ -39,13 +39,12 @@ Choose mode before widening context. Use the smallest mode that covers the work.
 When planning or implementing work, use sources in this order:
 
 1. `AGENTS.md` (root)
-2. `intent.md`
-3. `conductor/index.md`
-4. active `conductor/slice-*.md`
-5. `conductor/handoff-log.md` (latest block when resuming)
-6. subdirectory `AGENTS.md` for the layer being modified
-7. `GOVERNANCE.md` (this file)
-8. code reality in the repo
+2. `conductor/index.md`
+3. active `conductor/slice-*.md`
+4. `conductor/handoff-log.md` (latest block when resuming)
+5. subdirectory `AGENTS.md` for the layer being modified
+6. `GOVERNANCE.md` (this file)
+7. code reality in the repo
 
 ---
 
@@ -57,9 +56,9 @@ These are hard boundaries. Never cross them.
 |---|---|---|
 | **L0 — IR** | `src/strata_lookml/ir/` | Pure Python. Zero tokens. No LLM. No network. No external calls of any kind. |
 | **L1 — Usage enrichment** | `src/strata_lookml/l1/` (Phase 2) | Deterministic. Read-only Looker API/MCP only. No LLM. |
-| **L2 — Synthesis** | `src/strata_lookml/synthesis/` (Phase 3) | The only LLM layer. Cheapest model. One explore = one slice. Evidence required for every verdict. |
+| **L2 — Synthesis** | `src/strata_lookml/synthesis/` (Phase 3) | The only layer where a model may be used. The shipped code calls none: verdicts come from rules, and your agent reasons over the output. One explore = one slice. Evidence required for every verdict. |
 | **L3 — Governance** | `conductor/`, `strata validate` | Conductor wraps L2. No verdict ships without its evidence trail. |
-| **MCP server** | `src/strata_lookml/mcp/` | Exposes L0–L1 as 17 read-only tools plus `strata_render_chart`, which writes one HTML file under `~/.strata/output/` or `/tmp/`. stdio only. No HTTP. Never writes to Looker, BigQuery, or the LookML repo. |
+| **MCP server** | `src/strata_lookml/mcp/` | Exposes L0–L1 as 18 read-only tools plus `strata_render_chart`, which writes one HTML file under `~/.strata/output/` or `/tmp/`. stdio only. No HTTP. Never writes to Looker, BigQuery, or the LookML repo. |
 | **Vendor** | `src/vendor/` | Frozen. Do not modify. Cherry-pick from upstream only. |
 
 ---
@@ -122,7 +121,7 @@ These are hard boundaries. Never cross them.
 - **Venv always.** Use `.venv/bin/python` and `.venv/bin/pytest` — never the system Python.
 - **Targeted first.** Run the smallest sufficient test set for the seam changed before
   widening to the full suite.
-- **Validate after every slice.** `python3 strata validate` must pass (10+ checks,
+- **Validate after every slice.** `strata validate` must pass (10+ checks,
   0 failures) before writing a handoff.
 - **Gate is the gate.** Unchecked acceptance criteria in the active slice spec = handoff
   blocked. Do not write "STABLE" until all gates are `[x]`.
@@ -130,7 +129,7 @@ These are hard boundaries. Never cross them.
 ```bash
 # Standard build sequence
 .venv/bin/pytest
-python3 strata validate
+strata validate
 ```
 
 ---
@@ -157,9 +156,9 @@ python3 strata validate
 
 ## Git Discipline
 
-- `main` — stable releases only.
-- `dev` — stable working baseline; slice work lands here.
-- Feature branches for longer experimental tracks; merge back to `dev` via PR when stable.
+- `main` is the only long-lived branch. Releases are tagged on it.
+- Branch from `main` for every change and merge back via PR. `strata validate` fails on `main`
+  itself, so run it on your branch.
 - Sliced, scoped, focused commits.
 - Never commit vendored lkml changes without an explicit upstream cherry-pick reference
   in the commit message.
@@ -172,12 +171,12 @@ When producing plans or code, call out which layer the change belongs to:
 
 - **L0 (IR)** — parser, builder, resolver, store
 - **L1 (Usage)** — System Activity enrichment, PDT cost (Phase 2+)
-- **L2 (Synthesis)** — LLM slice execution, verdicts (Phase 3+)
+- **L2 (Synthesis)** — explore slices, rule-based verdicts
 - **L3 (Governance)** — Conductor, validate gate
 - **MCP** — server, tools
 - **Vendor** — lkml source
 
 When working with Conductor artifacts, also state:
 
-- **Conductor** — slice specs, index, tracks
+- **Conductor** — slice specs, index
 - **Handoff** — log, archive

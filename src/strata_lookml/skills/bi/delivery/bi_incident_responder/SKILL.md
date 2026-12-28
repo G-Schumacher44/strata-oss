@@ -36,8 +36,9 @@ version: 0.1.0
 
 - `strata_mcp.strata_dead_code_register` — check if flagged explore is dead
 - `strata_mcp.strata_schema_drift` — check for recent column drops in relevant views
-- `strata_mcp.strata_pdt_costs` — check PDT build status
+- `strata_mcp.strata_pdt_costs` — check PDT status, build count and last build time
 - `strata_mcp.strata_explore_deps` — get join graph for the explore
+- file read: the explore's `.lkml` source file
 - `strata_mcp.strata_impact` — trace which views and explores back a changed table
 
 ---
@@ -55,8 +56,8 @@ version: 0.1.0
 1. Restate the symptom in one sentence — confirm understanding with the reporter if ambiguous
 2. `strata_dead_code_register` → is the named explore dead? If yes → likely the root cause
 3. `strata_schema_drift` → any drift hits on views backing the explore? Match to `time_of_change` if provided
-4. `strata_pdt_costs` → any PDTs in `failed` or `building` state? PDT failure is a common zero-metric cause
-5. `strata_explore_deps(explore, model)` → inspect join graph — flag any `many_to_many` joins as fanout candidates
+4. `strata_pdt_costs` → is `last_built_at` older than expected for a PDT behind the explore, or its status `missing_build_facts`? Strata does not know whether a build failed, so confirm in Looker's PDT log. PDT failure is a common zero-metric cause
+5. `strata_explore_deps(explore, model)` → inspect join graph, then read `relationship:` for each join in the explore's `.lkml` file (the tool does not return it). Flag `one_to_many` and `many_to_many` joins as fanout candidates
 6. `[JUDGMENT]` Classify symptom type:
    - **Zero / null**: PDT failed, column dropped, explore dead, filter too narrow
    - **Inflated**: join fanout, missing dedup, grain mismatch
@@ -92,7 +93,7 @@ version: 0.1.0
 |---|---|
 | Explore in dead code register | YES / NO |
 | Schema drift hits on backing views | {n} hits / none |
-| PDT build status | OK / FAILED / BUILDING |
+| PDT last build | {last_built_at} / no build facts |
 | Join graph risk | {highest-risk join or "none flagged"} |
 
 ---

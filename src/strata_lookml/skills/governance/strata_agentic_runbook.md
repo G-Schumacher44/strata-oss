@@ -15,7 +15,7 @@ git status -sb && git log -n 5 --oneline
 ```
 
 Then read:
-1. `skills/strata_workflow.md` — workflow patterns and MCP tool sequences
+1. `strata_workflow.md` (next to this file) — workflow patterns and MCP tool sequences
 2. Any prior findings or task brief the operator provided
 
 Do not skip Turn 1. Do not run analysis before reading the workflow skill.
@@ -24,12 +24,12 @@ Do not skip Turn 1. Do not run analysis before reading the workflow skill.
 
 ## Investigation Patterns
 
-Four governance workflows are documented in `skills/strata_workflow.md`:
+Four governance workflows are documented in `strata_workflow.md`, next to this file:
 
 | Pattern | When to use | Key tools |
 |---|---|---|
 | **Dead code audit** | Scheduled cleanup, pre-migration | `usage_summary → dead_code_register → explore_deps` |
-| **PDT cost audit** | Cost reduction initiative | `usage_summary → pdt_costs → impact` |
+| **PDT cost audit** | Cost reduction initiative | `usage_summary → pdt_costs → dead_code_register` |
 | **Schema drift review** | Post-migration, pre-deploy gate | `usage_summary → schema_drift → query_field` |
 | **PR validation scope** | Before merging a LookML PR | `validation_scope → impact` |
 
@@ -95,7 +95,7 @@ Zombie: $[X]/30d — [list PDTs with backing explore names]
 Active: $[X]/30d
 
 ### Schema Drift
-[count] real column drift hits, [count] table records ([N] CTE false positives)
+[count] missing columns, [count] missing tables
 [List view → dropped column pairs]
 
 ### Recommended Actions
@@ -139,10 +139,10 @@ One report per major milestone. Do not report per file read.
 
 Load context in this order, stop when you have enough:
 
-1. `skills/strata_workflow.md` — always
+1. `strata_workflow.md` (next to this file) — always
 2. Task brief / prior findings — always
 3. Source files relevant to the investigation — read before drawing conclusions
-4. `AGENTS.md` + `intent.md` — when architecture decisions are in scope
+4. `AGENTS.md` + `GOVERNANCE.md` — when architecture decisions are in scope
 
 Skip unless needed:
 - Source files not mentioned in the task brief

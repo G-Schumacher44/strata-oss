@@ -6,6 +6,16 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The README is shorter and opens with a demo. Its detail moved to `docs/`: getting started, how it works, CI,
+  workbench, MCP tools and skills, and charts.
+
+### Fixed
+
+- Documentation, help text and bundled skills match what the released version does, including the list of files
+  Strata writes and how each command finds the repo. The PR comment says to run `strata check`, not `make ci`.
+
 ## [0.3.1] - 2026-12-28
 
 Strata is stricter about what it reads from and writes to a project, and a cut-off Looker result is no longer taken as

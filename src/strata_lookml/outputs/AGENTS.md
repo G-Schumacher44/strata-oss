@@ -6,8 +6,8 @@
 
 ## What this layer is
 
-Takes an enriched `IRGraph` (L0 + L1) and produces deterministic JSON artifacts and an
-interactive HTML dashboard. No analysis happens here — it serializes what L0/L1 computed.
+Takes an enriched `IRGraph` (L0 + L1) and produces deterministic JSON artifacts and
+notification and PR comment text. No analysis happens here — it serializes what L0/L1 computed.
 
 ## Hard constraints
 
@@ -16,7 +16,7 @@ interactive HTML dashboard. No analysis happens here — it serializes what L0/L
 - **No LLM calls.** Pure serialization and HTML templating.
 - **No graph mutation.** This layer reads `graph` — it never modifies `metadata`.
 
-## The 8 artifacts
+## The 9 artifacts
 
 `build_artifacts(graph)` returns a dict with these keys:
 
@@ -27,8 +27,9 @@ interactive HTML dashboard. No analysis happens here — it serializes what L0/L
 | `pdt_ledger` | `l1.pdt_ledger` — PDT build cost, status, explore backers |
 | `schema_drift` | `l1.schema_drift` — column-level drift hits |
 | `usage_summary` | Aggregated counts from `l1` |
-| `cleanup_roadmap` | Ranked remediation items from dead code + PDT ledger |
-| `migration_impact` | View → physical table reverse mapping |
+| `cleanup_roadmap` | Remediation items: dead code, then PDTs, then schema drift |
+| `migration_impact` | Per physical table: the views, explores and fields that read it |
+| `not_loaded` | Views and explores the LookML names but the repo does not declare |
 | `validation_scope` | Changed → impacted explore set (populated if `validation_scope_inputs` set) |
 
 `write_artifacts(graph, out_dir)` calls `build_artifacts` then writes each to `out_dir/<name>.json`.
@@ -37,7 +38,7 @@ interactive HTML dashboard. No analysis happens here — it serializes what L0/L
 
 | File | Responsibility |
 |---|---|
-| `artifacts.py` | `build_artifacts()`, `write_artifacts()` — the 8 JSON outputs |
+| `artifacts.py` | `build_artifacts()`, `write_artifacts()` — the 9 JSON outputs |
 | `notifications.py` | `build_slack_payload()`, `build_jira_tickets()` — notification payloads |
 | `pr_report.py` | `build_pr_comment()` — markdown PR impact comment (used by StrataBot) |
 
