@@ -6,6 +6,25 @@ All notable changes to `strata-lookml` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-28
+
+Strata is stricter about what it reads from and writes to a project, and a cut-off Looker result is no longer taken as
+complete. No commands or options change.
+
+### Changed
+
+- Git commands that Strata runs on a project use Git's own settings and your global config.
+- `strata workbench --out`, `strata query navigate --out`, `strata generate-schema --out` and
+  `strata conductor new-slice` do not write through symlinks.
+- Symlinks to files that are not LookML are skipped.
+- Names are always shown as plain text in the StrataBot comment.
+- A live Looker query that reaches the 5,000-row limit is now an error, so a cut-off result cannot make a used
+  explore look unused.
+
+### Fixed
+
+- A folder named `*.lkml`, a broken or looping symlink, or a very deeply nested file no longer stops the analysis.
+
 ## [0.3.0] - 2026-12-25
 
 This release fixes how Strata reads LookML, so its "unused" lists can be trusted on more projects. Read "Changed" before
@@ -579,7 +598,8 @@ Also:
 - README CI badge and Quick Start point at strata-oss
   ([#17](https://github.com/G-Schumacher44/strata-oss/pull/17)).
 
-[Unreleased]: https://github.com/G-Schumacher44/strata-oss/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/G-Schumacher44/strata-oss/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/G-Schumacher44/strata-oss/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/G-Schumacher44/strata-oss/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.8...v0.2.0
 [0.1.8]: https://github.com/G-Schumacher44/strata-oss/compare/v0.1.7...v0.1.8
