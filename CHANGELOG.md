@@ -13,10 +13,12 @@ complete. No commands or options change.
 
 ### Changed
 
-- Git commands that Strata runs on a project use Git's own settings and your global config.
+- Git commands that Strata runs on a project ignore some of that project's Git settings. Filters from your global
+  config, such as Git LFS, still apply. A project that sets its own filters needs Git 2.31 or later.
 - `strata workbench --out`, `strata query navigate --out` and `strata generate-schema --out` do not write through
   symlinks.
 - Symlinks to files that are not LookML are skipped.
+- `strata validate` warns when it cannot compare the handoff commit with HEAD.
 - Uncommitted edits inside a Git submodule no longer mark a report as made from a changed checkout. A submodule on
   another commit still does.
 - Names are always shown as plain text in the StrataBot comment.

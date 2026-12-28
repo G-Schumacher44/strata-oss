@@ -1,5 +1,7 @@
 """Analysing a project only reads it."""
 
+import os
+import shutil
 import subprocess
 import sys
 
@@ -71,10 +73,31 @@ def test_exporting_a_ref_gives_the_committed_files(repo):
         assert (snap / "views" / "orders.view.lkml").read_text() == VIEW
 
 
+def test_an_inherited_git_option_does_not_change_stratas_git_calls(repo, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'core.fsmonitor'='true'")
+    assert run_git(repo, "config", "--get", "core.fsmonitor").stdout.strip() == "false"
+
+
 @pytest.mark.parametrize("count", ["", "many"])
 def test_an_unusable_git_config_count_is_ignored(repo, monkeypatch, count):
+    git(repo, "config", "filter.x.clean", "cat")
     monkeypatch.setenv("GIT_CONFIG_COUNT", count)
+    assert run_git(repo, "config", "--get", "filter.x.clean").stdout == "\n"
     assert git_source(repo)["branch"] == "main"
+
+
+@posix_only
+def test_a_git_without_the_needed_settings_gives_no_answer(repo, tmp_path, monkeypatch):
+    """Git before 2.31 does not read GIT_CONFIG_COUNT."""
+    old = tmp_path / "bin" / "git"
+    old.parent.mkdir()
+    old.write_text(f'#!/bin/sh\nunset GIT_CONFIG_COUNT\nexec {shutil.which("git")} "$@"\n')
+    old.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{old.parent}{os.pathsep}{os.environ['PATH']}")
+    assert git_source(repo)["branch"] == "main"
+    git(repo, "config", "filter.x.clean", "cat")
+    git(repo, "config", "filter.x.required", "false")
+    assert git_source(repo) is None
 
 
 @pytest.mark.parametrize(

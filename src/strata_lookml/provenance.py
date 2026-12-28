@@ -7,6 +7,7 @@ writes to the user's repo, its `.git`, its refs or its worktrees.
 from __future__ import annotations
 
 import os
+import secrets
 import subprocess
 import tarfile
 import tempfile
@@ -18,36 +19,42 @@ from typing import Any
 _GIT_TIMEOUT = 30
 # `git status` refreshes and rewrites .git/index when file stat info changed (a touched mtime);
 # optional locks off makes every call here a pure read. Set as both flag and env, belt and braces.
-_GIT_PREFIX = ["git", "--no-optional-locks"]
+# `-c` for the file-system monitor, because it also wins over options from a parent git command.
+_GIT_PREFIX = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false"]
 
 
 def _git_env(repo: Path) -> dict[str, str]:
     """The environment for a git call on `repo`, which may not be the user's own project.
 
-    Git runs offline with its own settings and the user's global config, so Git LFS still applies.
+    Git runs offline and without the filters set in the repo. Filters from the user's global config,
+    such as Git LFS, still apply. Raises SubprocessError when git cannot be set up this way.
     """
+    count = os.environ.get("GIT_CONFIG_COUNT", "")
+    start = int(count) if count.isdecimal() else 0
     env = {
         **os.environ,
+        "GIT_CONFIG_COUNT": str(start),
         "GIT_OPTIONAL_LOCKS": "0",
         "GIT_NO_LAZY_FETCH": "1",
         "GIT_ALLOW_PROTOCOL": "",
     }
-    overrides = [("core.fsmonitor", "false"), *_filter_overrides(repo, env)]
+    overrides = _filter_overrides(repo, env)
+    token = secrets.token_hex(8)
+    if overrides:
+        overrides.append(("strata.applied", token))
     # GIT_CONFIG_* rather than `-c`: a filter's name can contain "=", which `-c` would split on.
-    count = env.get("GIT_CONFIG_COUNT", "")
-    start = int(count) if count.isdecimal() else 0
     for i, (key, value) in enumerate(overrides, start):
         env[f"GIT_CONFIG_KEY_{i}"] = key
         env[f"GIT_CONFIG_VALUE_{i}"] = value
     env["GIT_CONFIG_COUNT"] = str(start + len(overrides))
+    if overrides and _read_config(repo, env, "--get", "strata.applied").stdout.strip() != token:
+        raise subprocess.SubprocessError("this project needs git 2.31 or later")
     return env
 
 
-def _filter_overrides(repo: Path, env: dict[str, str]) -> list[tuple[str, str]]:
-    """Settings that switch off each filter defined in the repo's own config."""
-    proc = subprocess.run(
-        [*_GIT_PREFIX, "-C", str(repo), "config", "--null", "--show-scope", "--name-only"]
-        + ["--get-regexp", r"^filter\."],
+def _read_config(repo: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [*_GIT_PREFIX, "-C", str(repo), "config", *args],
         env=env,
         capture_output=True,
         text=True,
@@ -55,6 +62,15 @@ def _filter_overrides(repo: Path, env: dict[str, str]) -> list[tuple[str, str]]:
         timeout=_GIT_TIMEOUT,
         check=False,
     )
+
+
+def _filter_overrides(repo: Path, env: dict[str, str]) -> list[tuple[str, str]]:
+    """Settings that switch off each filter defined in the repo's own config."""
+    proc = _read_config(
+        repo, env, "--null", "--show-scope", "--name-only", "--get-regexp", r"^filter\."
+    )
+    if proc.returncode not in (0, 1):  # 1 is no match
+        raise subprocess.SubprocessError(proc.stderr.strip() or "git config failed")
     fields = proc.stdout.split("\0")
     names = {
         key.removeprefix("filter.").rpartition(".")[0]
