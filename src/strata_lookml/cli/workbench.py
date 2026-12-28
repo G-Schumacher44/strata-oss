@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import click
 
 from strata_lookml.cli import dashboard as dash
+from strata_lookml.safe_paths import write_text_no_follow
 
 
 def _url_port(url: str | None) -> int | None:
@@ -150,7 +151,7 @@ def workbench(
         out_dir = Path(out).expanduser().resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / "dashboard.html"
-        path.write_text(export(index), encoding="utf-8")
+        write_text_no_follow(path, export(index), what="workbench export")
         click.secho(f"Workbench export: {path}", fg="green")
         if not no_browser:
             webbrowser.open(path.as_uri())

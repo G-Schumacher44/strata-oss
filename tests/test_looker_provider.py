@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 from strata_lookml.l1.looker import (
+    ROW_LIMIT,
     LiveLookerNotConfigured,
+    LookerAPIError,
+    LookerQueryRunner,
     LookerSystemActivityProvider,
     LookerToken,
     load_token,
@@ -173,3 +176,15 @@ def test_strata_auth_status_cli(tmp_path):
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["access_token"] == "...7890"
+
+
+@pytest.mark.parametrize("rows", [ROW_LIMIT - 1, ROW_LIMIT])
+def test_a_result_cut_off_at_the_row_limit_is_refused(monkeypatch, rows):
+    """A used explore past the limit would be reported as dead code."""
+    runner = LookerQueryRunner("https://looker.example.com")
+    monkeypatch.setattr(runner, "post_json", lambda path, payload: [{"n": 1}] * rows)
+    if rows < ROW_LIMIT:
+        assert len(runner.run_inline_query("m", "history", ["n"])) == rows
+    else:
+        with pytest.raises(LookerAPIError, match="incomplete"):
+            runner.run_inline_query("m", "history", ["n"])

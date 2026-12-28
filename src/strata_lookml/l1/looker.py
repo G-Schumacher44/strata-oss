@@ -253,6 +253,9 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_RefuseRedirects)
 
 
+ROW_LIMIT = 5000
+
+
 class LookerQueryRunner:
     """Small stdlib HTTP runner for read-only Looker API calls."""
 
@@ -275,9 +278,17 @@ class LookerQueryRunner:
             "view": explore,
             "fields": fields,
             "filters": filters or {},
-            "limit": "5000",
+            "limit": str(ROW_LIMIT),
         }
-        return self.post_json(f"/api/{API_VERSION}/queries/run/json", payload)
+        rows = self.post_json(f"/api/{API_VERSION}/queries/run/json", payload)
+        if len(rows) >= ROW_LIMIT:
+            # Everything past the limit is missing, and a used explore that is missing reads as
+            # dead code. No answer is better than that one.
+            raise LookerAPIError(
+                f"Looker returned {ROW_LIMIT:,} {explore} rows, the most it sends for one query, so "
+                "the result is incomplete. Use a shorter --days window or an exported facts file."
+            )
+        return rows
 
     def post_json(
         self, path: str, payload: dict[str, Any], content_type: str = "application/json"

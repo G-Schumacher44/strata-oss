@@ -11,6 +11,7 @@ import click
 
 from strata_lookml.cli._contract import JsonCommand
 from strata_lookml.config import load_repo_path
+from strata_lookml.safe_paths import write_text_no_follow
 
 
 @click.group()
@@ -352,7 +353,9 @@ def query_navigate(
     if as_json:
         click.echo(json.dumps(brief, indent=2, default=str))
         if out_path:
-            Path(out_path).write_text(_navigate_markdown(anchor, brief), encoding="utf-8")
+            write_text_no_follow(
+                Path(out_path), _navigate_markdown(anchor, brief), what="navigate brief"
+            )
             click.secho(f"Wrote {out_path}", fg="green", err=True)
         return
 
@@ -360,7 +363,9 @@ def query_navigate(
         click.echo(line)
 
     if out_path:
-        Path(out_path).write_text(_navigate_markdown(anchor, brief), encoding="utf-8")
+        write_text_no_follow(
+            Path(out_path), _navigate_markdown(anchor, brief), what="navigate brief"
+        )
         click.secho(f"Wrote {out_path}", fg="green")
 
     # --- Optional chart ---

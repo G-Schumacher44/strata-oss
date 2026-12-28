@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from strata_lookml.ir.types import explore_key
 from strata_lookml.links import link, object_path
+
+
+def _code(name: str, *, in_table: bool = False) -> str:
+    """`name` as a one-line code span, whatever characters it holds."""
+    text = " ".join(name.split()).replace("`", "'")
+    if in_table:
+        # Backslashes in front of a pipe would escape each other and leave the pipe to split the cell.
+        text = re.sub(r"\\*\|", r"\\|", text)
+    return f"`{text}`"
 
 
 def build_pr_comment(
@@ -47,14 +57,14 @@ def build_pr_comment(
         for f in changed_files:
             views = file_to_views.get(f, [])
             if not views:
-                lines.append(f"| `{f}` | — | no IR match |")
+                lines.append(f"| {_code(f, in_table=True)} | — | no IR match |")
                 continue
             exps: set[str] = set()
             for v in views:
                 exps.update(view_to_explores.get(v, []))
-            view_str = ", ".join(f"`{v}`" for v in sorted(views))
+            view_str = ", ".join(_code(v, in_table=True) for v in sorted(views))
             exp_count = str(len(exps)) if exps else "none"
-            lines.append(f"| `{f}` | {view_str} | {exp_count} |")
+            lines.append(f"| {_code(f, in_table=True)} | {view_str} | {exp_count} |")
 
         lines.append("")
         lines.append(f"<details><summary>Explores to revalidate ({len(explores)})</summary>")
@@ -63,10 +73,10 @@ def build_pr_comment(
             label = explore_key(exp["model"], exp["explore"])
             dead_flag = " ⚠️ **dead code**" if label in dead_names else ""
             via = ", ".join(
-                f"`{v}`" for v in exp.get("impacted_views") or exp.get("changed_inputs", [])
+                _code(v) for v in exp.get("impacted_views") or exp.get("changed_inputs", [])
             )
             url = link(workbench_base, object_path(f"explore:{exp['model']}:{exp['explore']}"))
-            shown = f"[`{label}`]({url})" if url else f"`{label}`"
+            shown = f"[{_code(label)}]({url})" if url else _code(label)
             lines.append(f"- {shown}{dead_flag} — via {via}")
         lines.append("")
         lines.append("</details>")
@@ -74,7 +84,7 @@ def build_pr_comment(
 
     dead_touched = [e for e in explores if explore_key(e["model"], e["explore"]) in dead_names]
     if dead_touched:
-        names = ", ".join(f"`{e['explore']}`" for e in dead_touched)
+        names = ", ".join(_code(e["explore"]) for e in dead_touched)
         verb = "is" if len(dead_touched) == 1 else "are"
         lines.append(
             f"> **Note:** {names} {verb} already flagged as dead code (0 queries in L1 facts)."

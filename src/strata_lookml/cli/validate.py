@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-import subprocess
 import sys
 from datetime import UTC
 from pathlib import Path
@@ -13,6 +12,7 @@ from pathlib import Path
 import click
 
 from strata_lookml.config import ensure_private_dir, load_repo_path, repo_key, strata_home
+from strata_lookml.provenance import run_git
 from strata_lookml.safe_paths import resolves_within
 
 
@@ -150,29 +150,20 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
         if not m:
             return "warn", "no commit hash found in Commit: field", None
         commit = m.group(1)
-        try:
-            subprocess.check_output(
-                ["git", "cat-file", "-e", commit],
-                cwd=repo_root,
-                stderr=subprocess.DEVNULL,
-            )
-        except subprocess.CalledProcessError:
+        found = run_git(repo_root, "cat-file", "-e", commit)
+        if found is None:
+            return "fail", "git is not available, so the commit was not checked", None
+        if found.returncode != 0:
             return (
                 "fail",
                 f"Commit: {commit} does not exist in git — handoff may be hallucinated",
                 None,
             )
-        try:
-            log = subprocess.check_output(
-                ["git", "log", "--oneline", "--ancestry-path", f"{commit}^..HEAD"],
-                cwd=repo_root,
-                text=True,
-                stderr=subprocess.DEVNULL,
-            )
-            if commit[:7] not in log:
-                return "warn", f"Commit: {commit} exists but is not reachable from HEAD", None
-        except Exception:
-            pass
+        reachable = run_git(repo_root, "merge-base", "--is-ancestor", commit, "HEAD")
+        if reachable is None or reachable.returncode not in (0, 1):
+            return "warn", f"Commit: {commit} exists, not checked against HEAD", None
+        if reachable.returncode == 1:
+            return "warn", f"Commit: {commit} exists but is not reachable from HEAD", None
         return "pass", commit, None
 
     check("Handoff commit hash is real", check_commit_hash)
@@ -267,11 +258,10 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
         if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
             return "skip", "CI environment", None
         try:
-            branch = subprocess.check_output(
-                ["git", "branch", "--show-current"],
-                cwd=repo_root,
-                text=True,
-            ).strip()
+            result = run_git(repo_root, "branch", "--show-current")
+            if result is None or result.returncode != 0:
+                raise RuntimeError("git branch failed")
+            branch = result.stdout.strip()
             if not branch:
                 return "warn", "detached HEAD", None
             if branch == "main":
