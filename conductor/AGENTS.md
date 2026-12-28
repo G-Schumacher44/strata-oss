@@ -1,7 +1,7 @@
 # Conductor — Local Agent Rules
 
 **Full governance:** `GOVERNANCE.md` (root)
-**Authority:** `AGENTS.md` (root) → `conductor/index.md` → this file
+**Authority:** `AGENTS.md` (root) → `intent.md` → `conductor/index.md` → this file
 
 ---
 
@@ -26,6 +26,7 @@ In all three cases: **spec before build**. Update conductor artifacts before imp
 | `handoff-log.md` | Every meaningful session — write the closing block |
 | `index.md` | When active slice changes or phase status changes |
 | `slice-*.md` | Checking gates `[x]` as work completes |
+| `tracks.md` | When cross-repo coordination state changes |
 
 ## Files you should not touch without Full Conductor Mode
 

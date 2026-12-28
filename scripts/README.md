@@ -11,7 +11,7 @@ Not part of the installable package — all user-facing functionality lives in `
 | `pr_comment.py` | `.github/workflows/strata-pr.yml` | **StrataBot backend.** Detects changed `.lkml` files in a PR, runs `strata_validation_scope`, posts a formatted markdown impact comment via `gh`. |
 | `notify.py` | CI / manual | Builds Slack and Jira notification payloads from `strata outputs` artifacts. Requires `--dry-run`, which prints them; sending is not implemented. |
 | `generate_schema_facts.py` | Manual | Queries BigQuery `INFORMATION_SCHEMA.COLUMNS` for tables referenced in a LookML repo and writes `schema_facts.json`. Predecessor to `strata generate-schema` CLI. |
-| `test_mcp_live.py` | Manual | Governance investigation driver — calls 10 of the MCP tools against a playground and prints a human-readable findings report. Its expected dead-code counts for `enterprise_mono` (the default) and `gcs_analytics` are out of date, so those two runs exit 1; `thelook` passes. |
+| `test_mcp_live.py` | Manual | Governance investigation driver — calls 10 of the MCP tools against a playground and prints a human-readable findings report. Exits 1 when the dead-code count or PDT cost is not what the playground should give. |
 | `check_dashboard_js_syntax.py` | `.github/workflows/strata-ci.yml` | Writes the workbench static export from fixture data and runs `node --check` on each inline `<script>` in it and on every hand-written workbench script (`assets/js/*.js`). Catches page-fatal JS syntax errors the Python test suite can't see. Requires `node` on `PATH`; skips (exit 0) if absent. |
 
 ## Running
@@ -30,7 +30,7 @@ python scripts/generate_schema_facts.py \
   --dry-run
 
 # MCP tool smoke run
-python scripts/test_mcp_live.py --playground thelook
+python scripts/test_mcp_live.py
 ```
 
 ## Adding scripts

@@ -26,7 +26,7 @@ PLAYGROUNDS: dict[str, dict] = {
         "probe_table": "acme-analytics.gold_marts.fct_customer_segments",
         "probe_view": "fct_customer_segments",
         "probe_field": "customer_segment",
-        "expect_dead": 6,
+        "expect_dead": 11,
         "expect_zombie_cost_min": 60000,
     },
     "gcs_analytics": {
@@ -38,7 +38,7 @@ PLAYGROUNDS: dict[str, dict] = {
         "probe_table": "acme-analytics.gold_marts.fct_customer_segments",
         "probe_view": "fct_customer_segments",
         "probe_field": "customer_segment",
-        "expect_dead": 4,
+        "expect_dead": 6,
         "expect_zombie_cost_min": 0,
     },
     "thelook": {

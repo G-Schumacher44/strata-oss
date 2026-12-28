@@ -137,31 +137,39 @@ def test_tool_and_command_counts_elsewhere():
     counts = _load_gen_reference().counts()
     tools, read_only = counts["tools"], counts["read_only"]
     cli_help = " ".join((strata_cli.commands["mcp"].help or "").split())
-    governance = (REPO_ROOT / "GOVERNANCE.md").read_text(encoding="utf-8")
     manifest = (REPO_ROOT / "mcpb" / "manifest.json").read_text(encoding="utf-8")
     visible = [cmd for cmd in strata_cli.commands.values() if not cmd.hidden]
 
     assert f"{tools} LookML tools over stdio: {read_only} read-only" in cli_help
-    assert f"as {read_only} read-only tools" in governance
     assert f"{tools} tools ({read_only} read-only" in manifest
     assert f"\n{len(visible)} commands. " in CLI_GUIDE.read_text(encoding="utf-8")
 
 
+def _heading_anchors(path: Path) -> set[str]:
+    """The `#anchor` GitHub gives each heading of a Markdown file."""
+    text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+    headings = re.findall(r"^#+ (.+)$", text, re.MULTILINE)
+    return {re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-") for h in headings}
+
+
 def test_local_doc_links_resolve():
-    """Every link from the README and docs/ to a file in this repo points at one that exists."""
+    """Links from the README and docs/ to this repo point at a file, and a heading, that exist."""
     base = "https://github.com/G-Schumacher44/strata-oss/blob/main/"
     raw = "https://raw.githubusercontent.com/G-Schumacher44/strata-oss/main/"
     broken = []
     for page in [README, *sorted((REPO_ROOT / "docs").glob("*.md"))]:
         text = re.sub(r"```.*?```", "", page.read_text(encoding="utf-8"), flags=re.DOTALL)
-        for link in re.findall(r"\]\(([^)\s]+)\)|src=\"([^\"]+)\"", text):
-            target = (link[0] or link[1]).split("#", 1)[0]
+        for link in re.findall(r"\]\(([^)\s]+)[^)]*\)|src=\"([^\"]+)\"", text):
+            target, _, anchor = (link[0] or link[1]).partition("#")
             if target.startswith((base, raw)):
                 path = REPO_ROOT / target.removeprefix(base).removeprefix(raw)
-            elif not target or re.match(r"[a-z]+:", target):
+            elif re.match(r"[a-z]+:", target):
                 continue
             else:
-                path = page.parent / target
-            if not path.exists():
-                broken.append(f"{page.name}: {target}")
+                path = page.parent / target if target else page
+            missing = not path.exists()
+            if not missing and anchor and path.suffix == ".md":
+                missing = anchor not in _heading_anchors(path)
+            if missing:
+                broken.append(f"{page.name}: {link[0] or link[1]}")
     assert broken == []

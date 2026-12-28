@@ -137,7 +137,7 @@ limit, because a cut-off result makes used explores look unused. On a busy insta
 
 Three LookML repos and matching fixture JSON ship in the repo (not in the PyPI package).
 Clone it and install in editable mode — this is also the contributor setup — to run the full
-analysis stack offline in under a minute:
+analysis stack offline in under a minute. The demo usage and dollar figures are made up:
 
 ```bash
 git clone --recurse-submodules https://github.com/G-Schumacher44/strata-oss.git
