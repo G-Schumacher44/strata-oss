@@ -214,4 +214,4 @@ jobs:
   # SELF-TARGETED: it added this very repo as remote 'public', git-rm'd every
   # .publicignore path (including conductor/ docs), and pushed the result onto our
   # own main — armed on the same v*.*.* trigger as the release itself. Removed with
-  # PR #18; the mirror model was retired (private strata#50). Do not restore it.
+  # PR #18; the mirror model was retired. Do not restore it.

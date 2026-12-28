@@ -90,7 +90,7 @@ These are hard boundaries. Never cross them.
   No randomness, no model calls, no non-deterministic external state.
 - **Generic engine / private config separation.** Zero org fingerprints in the public
   engine. No internal table names, schema, proprietary SQL, or instance config.
-- **Correctness over speed.** On an ~80-explore instance with dense extends chains,
+- **Correctness over speed.** On a large instance with dense extends chains,
   a wrong verdict is a named incident. Governance matters more here, not less.
 - **Mine, don't marry.** Read prior art for patterns; write our own. No runtime
   dependency on immature tooling.
