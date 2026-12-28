@@ -4,9 +4,9 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-28 — claude/shorter-readme (corrected docs, shorter README, demo)
 
-Commit: 891a632
+Commit: 51c53ee
   (The implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — documentation, help text and doc tests. No governance file changes. One line of the StrataBot comment changes: it says to run `strata check`, not `make ci`.
+Conductor Mode: Patch — documentation, help text and doc tests. `GOVERNANCE.md` and the `conductor/` rules are unchanged; the `AGENTS.md` files under `src/strata_lookml/` have factual corrections. One line of the StrataBot comment changes: it says to run `strata check`, not `make ci`.
 Context Budget: medium
 Context Loaded: AGENTS.md, handoff-log, README, docs/, the CLI help and the MCP tool list.
 Exact Next Steps: operator review and merge. PyPI shows the new README from the next release.
