@@ -14,9 +14,11 @@ complete. No commands or options change.
 ### Changed
 
 - Git commands that Strata runs on a project use Git's own settings and your global config.
-- `strata workbench --out`, `strata query navigate --out`, `strata generate-schema --out` and
-  `strata conductor new-slice` do not write through symlinks.
+- `strata workbench --out`, `strata query navigate --out` and `strata generate-schema --out` do not write through
+  symlinks.
 - Symlinks to files that are not LookML are skipped.
+- Uncommitted edits inside a Git submodule no longer mark a report as made from a changed checkout. A submodule on
+  another commit still does.
 - Names are always shown as plain text in the StrataBot comment.
 - A live Looker query that reaches the 5,000-row limit is now an error, so a cut-off result cannot make a used
   explore look unused.

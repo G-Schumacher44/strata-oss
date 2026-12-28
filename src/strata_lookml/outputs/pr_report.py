@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from strata_lookml.ir.types import explore_key
@@ -11,7 +12,10 @@ from strata_lookml.links import link, object_path
 def _code(name: str, *, in_table: bool = False) -> str:
     """`name` as a one-line code span, whatever characters it holds."""
     text = " ".join(name.split()).replace("`", "'")
-    return f"`{text.replace('|', chr(92) + '|') if in_table else text}`"
+    if in_table:
+        # Backslashes in front of a pipe would escape each other and leave the pipe to split the cell.
+        text = re.sub(r"\\*\|", r"\\|", text)
+    return f"`{text}`"
 
 
 def build_pr_comment(

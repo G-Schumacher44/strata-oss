@@ -34,7 +34,8 @@ def _git_env(repo: Path) -> dict[str, str]:
     }
     overrides = [("core.fsmonitor", "false"), *_filter_overrides(repo, env)]
     # GIT_CONFIG_* rather than `-c`: a filter's name can contain "=", which `-c` would split on.
-    start = int(env.get("GIT_CONFIG_COUNT") or 0)
+    count = env.get("GIT_CONFIG_COUNT", "")
+    start = int(count) if count.isdecimal() else 0
     for i, (key, value) in enumerate(overrides, start):
         env[f"GIT_CONFIG_KEY_{i}"] = key
         env[f"GIT_CONFIG_VALUE_{i}"] = value
@@ -97,15 +98,14 @@ def git_source(repo: str | Path) -> dict[str, Any] | None:
     """`{commit, branch, dirty}` for the checkout containing `repo`; None when not a git checkout.
 
     `branch` is "detached" on a detached HEAD. `dirty` covers tracked and untracked changes under
-    `repo` itself (a LookML project can be a subdirectory of a larger checkout).
+    `repo` itself (a LookML project can be a subdirectory of a larger checkout). A submodule counts
+    when it is on another commit, not when files inside it have uncommitted edits.
     """
     root = Path(repo)
     commit = _git(root, "rev-parse", "HEAD")
     if commit is None:
         return None
     branch = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
-    # `--ignore-submodules=dirty` still reports a submodule on another commit, but leaves its
-    # working tree alone.
     status = _git(
         root,
         *("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty"),

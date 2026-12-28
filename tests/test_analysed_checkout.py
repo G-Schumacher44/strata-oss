@@ -71,6 +71,30 @@ def test_exporting_a_ref_gives_the_committed_files(repo):
         assert (snap / "views" / "orders.view.lkml").read_text() == VIEW
 
 
+@pytest.mark.parametrize("count", ["", "many"])
+def test_an_unusable_git_config_count_is_ignored(repo, monkeypatch, count):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", count)
+    assert git_source(repo)["branch"] == "main"
+
+
+@pytest.mark.parametrize(
+    "answers, mark",
+    [([None], "✗"), ([0, None], "~"), ([0, 128], "~"), ([0, 1], "~"), ([1], "✗"), ([0, 0], "✓")],
+)
+def test_validate_passes_a_commit_only_when_git_confirmed_it(repo, monkeypatch, answers, mark):
+    (repo / "conductor").mkdir()
+    (repo / "conductor" / "handoff-log.md").write_text("Commit: 62b6652\n")
+    codes = iter(answers)
+
+    def fake_git(repo, *args):
+        code = next(codes) if args[0] in ("cat-file", "merge-base") else 0
+        return None if code is None else subprocess.CompletedProcess(args, code, "main", "")
+
+    monkeypatch.setattr("strata_lookml.cli.validate.run_git", fake_git)
+    output = CliRunner().invoke(strata_cli, ["validate", "--project-root", str(repo)]).output
+    assert f"{mark}  Handoff commit hash is real" in output
+
+
 # -- output paths --------------------------------------------------------------------------
 
 
@@ -93,6 +117,26 @@ def test_out_files_are_not_written_through_a_symlink(repo, tmp_path, dangling):
         assert result.exit_code != 0, args
         assert "through a symlink" in result.output + str(result.exception)
     assert not outside.exists() if dangling else outside.read_text() == "mine\n"
+
+
+@posix_only
+def test_schema_facts_are_not_written_through_a_symlink(repo, tmp_path, monkeypatch):
+    (repo / "views" / "orders.view.lkml").write_text(VIEW.replace("a.orders", "p.a.orders"))
+    outside = tmp_path / "outside"
+    out = repo / "schema_facts.json"
+    monkeypatch.setattr(
+        "strata_lookml.cli.generate_schema._pull_dataset",
+        lambda dataset, entries: {full: ["id"] for full, _ in entries},
+    )
+    args = ["generate-schema", "--repo", str(repo), "--out", str(out)]
+    out.symlink_to(outside)
+    result = CliRunner().invoke(strata_cli, args)
+    assert "through a symlink" in result.output + str(result.exception)
+    assert not outside.exists()
+
+    out.unlink()
+    assert CliRunner().invoke(strata_cli, args).exit_code == 0
+    assert out.exists()
 
 
 # -- odd files -----------------------------------------------------------------------------
@@ -141,6 +185,13 @@ def test_names_stay_inside_code_spans_in_the_pr_comment():
     for line in comment.splitlines():
         # Outside every code span, nothing of the odd name is left.
         assert "example.com" not in "".join(line.split("`")[::2]), line
+
+
+@pytest.mark.parametrize("name", ["a|b", r"a\|b", r"a\\|b"])
+def test_a_pipe_in_a_name_does_not_split_the_table_cell(name):
+    scope = {"explores": [{"model": "m", "explore": "orders", "impacted_views": ["orders"]}]}
+    comment = build_pr_comment([name], {name: ["orders"]}, scope, [])
+    assert r"| `a\|b` | `orders` | 1 |" in comment
 
 
 def test_ordinary_names_are_unchanged_in_the_pr_comment():

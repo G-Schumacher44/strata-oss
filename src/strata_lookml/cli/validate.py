@@ -151,14 +151,18 @@ def validate(project_root: str | None, check_replay: bool, replay: str | None) -
             return "warn", "no commit hash found in Commit: field", None
         commit = m.group(1)
         found = run_git(repo_root, "cat-file", "-e", commit)
-        if found is not None and found.returncode != 0:
+        if found is None:
+            return "fail", "git is not available, so the commit was not checked", None
+        if found.returncode != 0:
             return (
                 "fail",
                 f"Commit: {commit} does not exist in git — handoff may be hallucinated",
                 None,
             )
         reachable = run_git(repo_root, "merge-base", "--is-ancestor", commit, "HEAD")
-        if reachable is not None and reachable.returncode == 1:
+        if reachable is None or reachable.returncode not in (0, 1):
+            return "warn", f"Commit: {commit} exists, not checked against HEAD", None
+        if reachable.returncode == 1:
             return "warn", f"Commit: {commit} exists but is not reachable from HEAD", None
         return "pass", commit, None
 
