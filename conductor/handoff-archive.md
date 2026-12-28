@@ -257,7 +257,7 @@ Post-merge: resolve the landed anchor with `gh pr view <n> --json mergeCommit`.
 Conductor Mode: feature — slice S10 of `workbench-spec-2026-11-08.md` (D1, D7, D8, §5 S10, §6b Q4, the S4b "export must not observe" note).
 Context Budget: high
 Context Loaded: AGENTS.md, handoff-log, the workbench spec (D1–D8, §5, §6b), workbench/{app,server,index,render,detail,graph,jump,pr_text,overview}.py + templates, pages/findings.py, triage.py, links.py, mcp/tools.py `strata_object`, assets/js/{workbench,graph,detail}.js, outputs/dashboard.py (openHashTarget, row anchors), cli/{workbench,dashboard}.py, scripts/check_dashboard_js_syntax.py, the old dashboard tests, docs/security-hardening.md, README, runbook.
-Exact Next Steps: twin gate, operator merges. Then: (1) `--export-scope` (proposal below) if very large repos matter for the demo/CI artifact; (2) the O(N)-per-page scans in `strata_object` and friends (below) also slow the live server per request at scale; (3) the README's old-dashboard screenshots were removed with its section; new workbench screenshots are in `dev_project_tmp/wb-s10/` if the README should show the workbench.
+Exact Next Steps: twin gate, operator merges. Then: (1) `--export-scope` (proposal below) if very large repos matter for the demo/CI artifact; (2) the O(N)-per-page scans in `strata_object` and friends (below) also slow the live server per request at scale; (3) the README's old-dashboard screenshots were removed with its section; new workbench screenshots were saved locally (not in this repo) if the README should show the workbench.
 
 ### What changed
 
@@ -318,7 +318,7 @@ pytest 747 passed, 1 skipped (base origin/main 3574249: 747 passed, 1 skipped; 3
 Fail-before: against a detached worktree of origin/main the new test file errors at collection (`No module named 'strata_lookml.workbench.export'`).
 Negative controls (each a mutation in a scratch copy of `src/`, run via PYTHONPATH; the tree untouched; every one fails): export with `read_only=False` (no-writes test), App always opening the store (2), graph.js siblings over out-edges (2), graph.js rings ordered by string instead of rank (2), `graphHref` dropping siblings (2), `prComment` keeping duplicate ids (2), legacy decode without the raw retry (1), legacy without `roadmap:` (1), `inline_script` letting `<!--` through (1), `page_fragment` unchecked (1), `export_routes` without finding pages (1), CSP with `'unsafe-inline'` scripts (1), no field aliases (2). In-suite: the no-writes test's own control (`triage_rows` with the store does change ~/.strata).
 Hostile fixture: the export of the hostile-name repo has every template byte-identical to the live page, no element outside a `<template>` beyond the shell (exactly 1 JSON + 7 inline scripts, no img/iframe/link), a `<`-free JSON payload, and its graph/legacy/neighbourhood parity tests pass.
-Visual: headless Chrome (isolated profile, `--use-mock-keychain --password-store=basic --no-first-run`) over CDP on the `file://` export; screenshots in `dev_project_tmp/wb-s10/`: export-findings, export-overview(-light), export-detail, export-finding, export-graph, export-graph-2hops, export-graph-explore-refocused, export-graph-picker, export-legacy-id, export-field-alias, export-palette, export-large-palette. Verified: old `#dead%3Aexplore%3A...`, `#drift`, `#roadmap:...` land on the right page; `#/nope` shows the findings with a notice; ⌘K "lgcy ord" -> Enter opens `#/view/legacy_order_detail`; `a` toasts read-only; a link click routes inside the file; refocused graph shows the right focus, detail link and aria-current. No CSP violations; the only console output is Cytoscape's pre-existing wheel-sensitivity warning.
+Visual: headless Chrome (isolated profile, `--use-mock-keychain --password-store=basic --no-first-run`) over CDP on the `file://` export; screenshots saved locally (not in this repo): export-findings, export-overview(-light), export-detail, export-finding, export-graph, export-graph-2hops, export-graph-explore-refocused, export-graph-picker, export-legacy-id, export-field-alias, export-palette, export-large-palette. Verified: old `#dead%3Aexplore%3A...`, `#drift`, `#roadmap:...` land on the right page; `#/nope` shows the findings with a notice; ⌘K "lgcy ord" -> Enter opens `#/view/legacy_order_detail`; `a` toasts read-only; a link click routes inside the file; refocused graph shows the right focus, detail link and aria-current. No CSP violations; the only console output is Cytoscape's pre-existing wheel-sensitivity warning.
 
 ## Date: 2026-11-08 — feat/wb-s8-graph-cmdk (graph drill-in, ⌘K jump-to-anything, shared theme palette; workbench S8)
 
@@ -358,7 +358,7 @@ pytest 694 passed, 1 skipped (base origin/main ff1b714: 672 passed, 1 skipped; +
 Fail-before: against a detached worktree of origin/main the new graph tests and the updated server tests error at collection (no `links.graph_path` / `workbench.graph`); the G17 test fails (`resolve_field() got an unexpected keyword argument 'graph'`); main's `overview.html` and `_detail_frame.html` carry 2 hex-palette lines each.
 Negative controls (each a mutation in a scratch copy of `src/`, run via PYTHONPATH; the tree itself untouched): G17 prefix branch disabled (2 fail: the G17 test and the round-trip test), downstream walking out-edges (3), cap ignored (2), an inline hex palette back in `overview.html` (1), `--c-dead` dropped from the light theme (1), index without findings (1), the JS scorer's 8 → 7 (1, the parity test), the old bare-name explore lookup (2, G15 on both fixtures). In-suite guard controls: `test_the_hex_scan_catches_a_planted_palette`; the existing sink scan now also runs over `graph.js`.
 Hostile fixture: `/graph`, `/api/graph` (every graph node as focus at 2/2 hops + siblings, plus hostile focus/hops strings), `/search` (a `<` query that matches every hostile name) and `/api/index.json` pass `_assert_inert` (HTML tag/attr allow-list; JSON has no `<` and parses). `_SANCTIONED_SCRIPTS` lists the four graph scripts; `_SHELL_TAGS` gains `mark`, `_SHELL_ATTRS` gains `autocomplete` and `spellcheck`.
-Visual: headless Chrome (isolated profile, `--use-mock-keychain --password-store=basic --no-first-run`) driven over CDP, screenshots in `dev_project_tmp/wb-s8/`: graph.png (orders, 2 hops), graph-view-siblings.png, graph-light.png (canvas restyled by the toggle), palette.png ("lgcy ord" → legacy_order_detail first, as in the mockup), overview-dark/light.png, detail-light/dark.png, search.png. Verified: canvas drawn and list hidden; ⌘K opens, Esc closes; Ctrl-K on `/graph` + Enter → `/graph?focus=view%3Alegacy_order_detail&hops=2`. Only console error: the pre-existing `/favicon.ico` 404.
+Visual: headless Chrome (isolated profile, `--use-mock-keychain --password-store=basic --no-first-run`) driven over CDP, screenshots saved locally (not in this repo): graph.png (orders, 2 hops), graph-view-siblings.png, graph-light.png (canvas restyled by the toggle), palette.png ("lgcy ord" → legacy_order_detail first, as in the mockup), overview-dark/light.png, detail-light/dark.png, search.png. Verified: canvas drawn and list hidden; ⌘K opens, Esc closes; Ctrl-K on `/graph` + Enter → `/graph?focus=view%3Alegacy_order_detail&hops=2`. Only console error: the pre-existing `/favicon.ico` 404.
 
 ### Review round 1 (Codex P2 on #93, after the merge of origin/main 670b090 (S9 #92) at 2e90496)
 
@@ -398,7 +398,7 @@ pytest 723 passed, 1 skipped (base origin/main ff1b714: 672 passed, 1 skipped; +
 Fail-before: the new test file run against a throwaway detached worktree of origin/main: 50 failed, 1 passed (the case-coverage check). The worktree was removed.
 Negative controls (each check mutated out of `app.py`, restored from a copy, `cmp` clean): Origin check removed → 8 fail; missing Origin allowed → 2; Sec-Fetch-Site → 3; Content-Type → 5; token → 3; 64 KB cap → 1; Content-Length required → 1; duplicate-header rule → 1; extra-key rule → 1. Every refusal case asserts no `TriageStore` method ran (class spy over acknowledge/unacknowledge/observe/snapshot/_mutate) and the store file is byte-identical.
 Concurrency: `strata ack` in a subprocess while the live server took 29 POSTs; every id from both sides is acked afterwards. Stalled body: a request 3 bytes short gets 400 after the timeout and the next POST succeeds.
-Visual (headless Chrome, isolated profile `dev_project_tmp/wb-s9/chrome-profile`, server on 18931 with HOME in `dev_project_tmp/wb-s9/home`, both stopped afterwards): `a` on the cursor row flipped the pill new → ack (`findings-after-a.png`), the Acknowledged tab lists it after a reload (`findings-acknowledged-tab.png`), `u` flipped it back, a note typed with Enter was stored, a stale token showed the toast "missing or wrong page token — Reload the page ..." (`findings-error-toast.png`), the detail card button toggled ack/unack with pill and acknowledged line repainted (`detail-after-ack.png`), and with JS disabled the card button is disabled (`detail-nojs.png`). No console errors.
+Visual (headless Chrome, isolated profile, server on 18931 with a temporary HOME, both stopped afterwards): `a` on the cursor row flipped the pill new → ack (`findings-after-a.png`), the Acknowledged tab lists it after a reload (`findings-acknowledged-tab.png`), `u` flipped it back, a note typed with Enter was stored, a stale token showed the toast "missing or wrong page token — Reload the page ..." (`findings-error-toast.png`), the detail card button toggled ack/unack with pill and acknowledged line repainted (`detail-after-ack.png`), and with JS disabled the card button is disabled (`detail-nojs.png`). No console errors.
 
 ### Addendum: review of `GET /api/pr-comment` (S5's read-only route)
 
@@ -438,7 +438,7 @@ Exact Next Steps: twin gate, operator merges. S6/S7 extend `_layout.html` (heade
 ### Gates
 
 After merging origin/main 1cf80cb (S7): pytest 636 passed, 1 skipped; ruff, format, mypy, JS syntax clean; reference regenerated (no change). Before the merge: pytest 624 passed, 1 skipped (base origin/main b7f7f7f: 597 passed, 1 skipped; +27 in `tests/test_workbench_findings.py`; `test_workbench_server.py` inertness check extended, `test_workbench_render.py` packaging checks cover every static asset); ruff check + format --check clean on src/ tests/ scripts/; mypy clean; `check_dashboard_js_syntax.py` passes (5 generated blocks + workbench.js); `gen_reference.py` produced no change. Fail-before: the new test file against a detached worktree of origin/main errors at collection (no `strata_lookml.workbench.pages`). Negative controls (mutation in this tree, restored from a copy): grouping disabled (3 fail), baseline not passed to `triage_rows` (2), status filter ignored (2), PR-comment link without a base (1), not-checked row linked (1). Guard controls in-suite: the sink scan catches 8 planted sinks in the real file; `_assert_inert` rejects another script src, an inline script, and the sanctioned src without `defer`.
-Visual: headless Chrome (isolated profile) screenshots in `dev_project_tmp/wb-s5/` (findings-dark, findings-light, help, findings-grouped, findings-nojs) match the mockup; driven keys verified: j j x selects row 3, ? opens/Esc closes help, c and y write the expected clipboard text, a toasts the S9 hint, 2 -> `?status=acknowledged`, f -> next non-empty category, / focuses the filter, o opens `/finding/pdt%3A...`, g o -> `/overview`.
+Visual: headless Chrome (isolated profile) screenshots, saved locally and not in this repo (findings-dark, findings-light, help, findings-grouped, findings-nojs), match the mockup; driven keys verified: j j x selects row 3, ? opens/Esc closes help, c and y write the expected clipboard text, a toasts the S9 hint, 2 -> `?status=acknowledged`, f -> next non-empty category, / focuses the filter, o opens `/finding/pdt%3A...`, g o -> `/overview`.
 
 ### Merge of origin/main 1cf80cb (S7 #89) and review round 1 (PR #91 @ 7418f28)
 
@@ -535,7 +535,7 @@ Exact Next Steps: twin gate, operator merges. S10 deletes the old dashboard (and
 
 ### Gates
 
-pytest 607 passed, 1 skipped; ruff check + format --check clean; mypy clean; `gen_reference.py --check` and `check_dashboard_js_syntax.py` clean. Fail-before: `tests/test_workbench_overview.py` against origin/main (detached worktree) errors at collection (no `workbench.overview`). Negative control: forcing the usage section's `ran` to True fails `test_not_run_without_facts_never_zero` and `test_mutation_flipping_coverage_changes_the_sentence`; reverted, 8 pass. Screenshots: /Volumes/t9/dev/dev_project_tmp/wb-s7/{full,notrun}.png.
+pytest 607 passed, 1 skipped; ruff check + format --check clean; mypy clean; `gen_reference.py --check` and `check_dashboard_js_syntax.py` clean. Fail-before: `tests/test_workbench_overview.py` against origin/main (detached worktree) errors at collection (no `workbench.overview`). Negative control: forcing the usage section's `ran` to True fails `test_not_run_without_facts_never_zero` and `test_mutation_flipping_coverage_changes_the_sentence`; reverted, 8 pass. Screenshots (full, notrun) were saved locally, not in this repo.
 
 ## Date: 2026-11-08 — feat/wb-s4-server (local server, route table, security headers; workbench S4)
 
@@ -1736,7 +1736,7 @@ Commit: 140f267 (Round 5 implementation commit — see below; this is a squash-m
   open, per Codex PR #30 r1 — a "set once merged" placeholder is not an anchor)
 Conductor Mode: patch — single-file bug fix + guardrail hardening, no new slice (per
   `conductor/CONDUCTOR_MODES.md`'s Patch Mode: "bug fix, one-file change"). This repo has no
-  `conductor/standard.json` (the koa-spawn HUB-skill governance script skips itself per its
+  `conductor/standard.json` (the dispatch script skips itself per its
   own instructions when that file is absent); scope came directly from GitHub issue #29 (a
   post-merge Artemis audit of PR #28 / slice-08, commit 6c9eede).
 Context Budget: low — single-file bug-fix branch, no new slice.
@@ -2153,7 +2153,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
    load/hashchange.
 
 **What was verified:** Full suite green (118 passed), ruff + mypy clean, self-contained
-  HTML invariant held. **Browser click-through (Koa head, real Chrome)** caught a
+  HTML invariant held. **Browser click-through (lead agent, real Chrome)** caught a
   page-fatal bug the Python suite structurally could not see: the generated `attrEscape`
   helper shipped `/["\]/g` — a non-raw Python string collapsed a backslash layer, so the
   regex character class never closed, killing every script on page load. Fixed by
@@ -2179,7 +2179,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
    `(+K more)` suffix (the cap itself was removed in round 3).
 
 **What was verified:** Full suite green (121 passed — 3 new). ruff + mypy clean.
-  **Round-2 browser re-verify (Koa head, real Chrome)** caught a second defect the 121
+  **Round-2 browser re-verify (lead agent, real Chrome)** caught a second defect the 121
   Python tests could not: roadmap `li.id = evidence_ids[0]` DUPLICATED PDT Ledger row ids
   for both fixture zombies (invalid document; `getElementById` made the roadmap anchor
   unreachable). Interim fix at the time: claim the id only if not already taken
@@ -2305,7 +2305,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
 - Live-browser click-through was NOT re-run this session (no browser-use permission
   available here — same recurring headless-session gap prior rounds flagged).
 
-- **Round 5 (Koa head, inline, commit cd109fc)** — Codex caught that a live never-queried
+- **Round 5 (lead agent, inline, commit cd109fc)** — Codex caught that a live never-queried
   explore emits NO System Activity row, so the usage-keyed comprehension dropped exactly
   the explores whose dead verdicts most need evidence (chips fell to the "no usage row"
   fallback, substantiating neither verdict condition). `_build_l1_facts` now backfills
@@ -2314,7 +2314,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
   `test_l1_facts_covers_explores_without_usage_rows` (127 total). Done inline: a bounded
   single-file fix mid-verification, cheaper than a fifth dispatch round-trip.
 
-- **Round 6 (Koa head, inline, commit fc6936c)** — Codex: `json.dumps` leaves `<` intact, so
+- **Round 6 (lead agent, inline, commit fc6936c)** — Codex: `json.dumps` leaves `<` intact, so
   a fixture value containing `</script>` would terminate the inline script element and
   hand the rest of the payload to the HTML parser as live markup (reaches the page via
   the raw `L1_FACTS` literal, upstream of the textContent panel hardening). Fix:
@@ -2323,14 +2323,14 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
   `test_embedded_json_cannot_break_out_of_script_block` (poisons `period.start` with a
   breakout payload and asserts no script block carries it raw; 128 total).
 
-- **Round 7 (Koa head, inline, commit f94e811)** — Codex (P1, correctly): the r5 backfill
+- **Round 7 (lead agent, inline, commit f94e811)** — Codex (P1, correctly): the r5 backfill
   lived in `_build_l1_facts()`, re-deriving facts in the outputs layer — the exact drift
   the `evidence_facts()` seam exists to prevent, reintroduced by my own inline fix. The
   per-explore usage evidence (row-backed and `no_usage_row` backfill alike) now comes
   entirely from `l1.enrich.evidence_facts()` as `explore_usage_evidence`; the dashboard
   reshape is verbatim (test-pinned at both the seam and the reshape; 128 total).
 
-- **Round 8 (Koa head, commit 071fdf1)** — Apollo blocker, correct: CI runs BOTH `ruff check`
+- **Round 8 (lead agent, commit 071fdf1)** — Apollo blocker, correct: CI runs BOTH `ruff check`
   and `ruff format --check`; my r5/r6 inline rounds only ran the former, so two files
   landed unformatted. Formatting applied; the full gate set (check + format --check +
   pytest 128 + mypy) is now green together. Lesson recorded here rather than as a new
@@ -2339,7 +2339,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
   wording landed in 3987015 and reads `estimated over ${periodPhrase()}` at
   dashboard.py:626. Disputed with evidence on the PR, not silently ignored.)
 
-- **Round 9 (Koa head, commit f8fa376)** — Codex: prototype-chain lookups. A table named
+- **Round 9 (lead agent, commit f8fa376)** — Codex: prototype-chain lookups. A table named
   `constructor`/`toString` resolved to an inherited Object.prototype member, so a MISSING
   table rendered as present with an undefined column count — evidence contradicting its own
   verdict. Fixed as a CLASS: Codex named two sites; all four L1 fact lookups now route
@@ -2348,7 +2348,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
   a JSON-parsed fact map survives (129 tests). Full gate set run this time — check, format,
   pytest, mypy, Node parse — per the r8 lesson.
 
-- **Round 11 (Koa head, commit 05ccac8)** — Codex: copy-link/hash asymmetry. The writer emitted
+- **Round 11 (lead agent, commit 05ccac8)** — Codex: copy-link/hash asymmetry. The writer emitted
   the raw row id; the reader applied `decodeURIComponent`, so an id containing a literal
   percent-escape (quoted physical table `foo%20bar`) decoded to `foo bar` and matched
   nothing. Writer now encodes; reader decodes then falls back to the raw hash so links
@@ -2357,7 +2357,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
   against a STALE generated artifact — rebuilt the venv and re-ran everything against the
   real regenerated file. Same greens-by-construction shape as r8, different instrument.
 
-- **Round 12 (Koa head, commit 7f49274)** — Codex: duplicate DOM ids on schema-drift rows (two
+- **Round 12 (lead agent, commit 7f49274)** — Codex: duplicate DOM ids on schema-drift rows (two
   views in different files can share one SchemaDriftRecord id). SECOND appearance of this
   class after r3's roadmap collision, so fixed as one shared `uniqueAnchor()` helper both
   row classes route through, rather than a third bespoke rule; roadmap's private counter
@@ -2365,7 +2365,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
   rewrote the drift/roadmap id test: it pinned literal source lines, so a correct refactor
   failed it while the property still held — it now asserts the property (131 tests).
 
-- **Round 13 (Koa head, commit 54d01ad)** — Codex P1: the governing slice document had gone stale
+- **Round 13 (lead agent, commit 54d01ad)** — Codex P1: the governing slice document had gone stale
   against twelve rounds of review-driven scope change (still said dashboard.py-only + read-only
   `enrich.py`, still prohibited any new id scheme). Reconciled: the L1 write, the
   provider/looker/pipeline reach for the live usage window, and the DOM-anchor namespace are
@@ -2373,7 +2373,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
   review-driven, not drift, and a future session should be able to see which is which. Evidence
   ids remain verbatim; only DOM anchors got a namespace.
 
-- **Round 14 (Koa head, commit 5cc13b9) — found by internal sweep, not review.** Escaping was
+- **Round 14 (lead agent, commit 5cc13b9) — found by internal sweep, not review.** Escaping was
   applied per-FIELD rather than per-SOURCE: `source_file` was escaped in the Schema Drift row
   and raw in the Dead Code Register row three functions away, plus `kind`, `static_reason`,
   `usage_reason`, `physical_table`, and the KPI card's label/value/sub. Now uniform — every
@@ -2383,7 +2383,7 @@ Tag Posture: no version bump this slice — pure dashboard-generator addition, n
 
 **Exact Next Steps:**
 1. Push branch; let Codex re-review round 4's fixes.
-2. Human/Koa-head browser click-through of the new PDT cost-sentence window wording (the
+2. Human or lead-agent browser click-through of the new PDT cost-sentence window wording (the
    recurring headless-session gap).
 3. Consider (follow-up slice, not this PR): unify the pre-existing `/mo`-labeled UI
    surfaces (PDT Ledger COST/MO column, roadmap savings, node detail panel) with the new
@@ -2452,7 +2452,7 @@ importing a private cross-module function).
 - Self-contained-HTML invariant re-verified against a regenerated enterprise_mono
   dashboard: the only `http(s)://` strings are pre-existing vendored-JS-library doc
   comments (cytoscape/dagre/chart.js), unchanged by this slice.
-- Pre-PR gate (`koa review --branch`) run per the mandatory ritual — see PR body for
+- Pre-PR gate (a local review of the branch) run per the mandatory ritual — see PR body for
   the disposition.
 - **Not verified**: an actual browser click-through. This dispatch runs headless; the
   `browser-use` MCP tool required an interactive permission grant that isn't available
@@ -2499,7 +2499,7 @@ Context Loaded: AGENTS.md, conductor/CONDUCTOR_MODES.md, conductor/index.md, han
 Context Skipped: handoff-archive.md, docs/ (untouched).
 Stage/DUOS: not used; not required.
 Ledger: not applicable.
-Tag Posture: v0.1.8 tag is the post-merge publish trigger (operator/Koa on instruction).
+Tag Posture: v0.1.8 tag is the post-merge publish trigger (operator, or an agent on instruction).
 
 **What changed:** migrated off the removed 1.x `mcp.server.fastmcp` API to mcp 2.x
 (`mcp.server.mcpserver.MCPServer`), closing the follow-up named in the 0.1.7 handoff.
@@ -2523,7 +2523,7 @@ Tag Posture: v0.1.8 tag is the post-merge publish trigger (operator/Koa on instr
   signature, tool/run signatures) — not from memory or docs.
 
 **Exact Next Steps:**
-1. Twin gate + Codex on the PR; operator/Koa merges on clean per standing order.
+1. Twin gate + Codex on the PR; operator or an agent merges on clean per standing order.
 2. Tag `v0.1.8` post-merge; watch the release run (publish + .mcpb).
 3. Post-publish: fresh-index smoke (install ==0.1.8, handshake reports 0.1.8, mcp
    resolves 2.x).
@@ -2693,13 +2693,13 @@ guard refuses the tag if any is missed.
 
 **Exact Next Steps:**
 1. Operator: configure the PyPI Trusted Publisher (above), then merge PR #18.
-2. Operator (or Koa on instruction): push tag `v0.1.6` — first end-to-end proof of
+2. Operator (or an agent on instruction): push tag `v0.1.6` — first end-to-end proof of
    publish-pypi + `.mcpb`; watch the run.
 3. Post-publish: `uvx --from strata-lookml strata-mcp` against a real MCP client once
    (closes the last slice-04 acceptance box); spot-check the Cursor/VS Code badges.
 4. Follow-up (separate slice): migrate `src/strata/mcp/server.py` off `mcp.server.fastmcp`
    so the `<2` pin can lift; then registry submissions (official MCP registry, awesome-lists)
-   per the distribution research (koa library, 2026-08-16).
+   per the distribution research (internal notes, 2026-08-16).
 
 ## 2026-08-17 — fix/audit-remediation-0.1.7
 
@@ -2815,7 +2815,7 @@ found 12 non-confirmed findings + 2 filed issues, all ordered fixed in one PR).
   true than before, and wasn't in the audit's 12-item list; flagging here rather than
   silently expanding scope.
 
-**Pre-gate ritual:** run via `koa review --branch` before push, per the dispatch's mandatory
+**Pre-gate ritual:** run a local review of the branch before push, per the dispatch's mandatory
 gate instructions — see PR body for the run's disposition (pass/findings-disclosed).
 
 **Codex round 2 (P2, addressed):** the zombie verdict's `evidence_ids` cited only the PDT
@@ -2841,7 +2841,7 @@ images render. Suite 108 passed.
 
 **Exact Next Steps:**
 1. Operator: review and merge this PR (Closes #19, closes #20).
-2. Operator (or Koa on instruction): once ready for a real release, push tag `v0.1.7` —
+2. Operator (or an agent on instruction): once ready for a real release, push tag `v0.1.7` —
    this is the first tag since 0.1.6's publish; watch `publish-pypi` + `.mcpb` attach.
 3. Post-merge: resolve this block's `Commit:` anchor to the squashed merge commit via
    `gh pr view <PR#> --json mergeCommit -q .mergeCommit.oid` (this repo squash-merges,
