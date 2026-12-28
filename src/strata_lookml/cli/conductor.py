@@ -11,6 +11,7 @@ import click
 from strata_lookml.bootstrap.plan import FileOp, apply_plan, plan_template_write, report_ops
 from strata_lookml.conductor_state import read_status
 from strata_lookml.errors import InvalidInput
+from strata_lookml.safe_paths import write_text_no_follow
 
 
 @click.group()
@@ -147,7 +148,7 @@ def conductor_new_slice(title: str, repo: str, mode: str, budget: str) -> None:
         f"- [ ] Tests pass\n"
         f"- [ ] `conductor/handoff-log.md` — STABLE entry with Commit: hash\n"
     )
-    dest.write_text(content, encoding="utf-8")
+    write_text_no_follow(dest, content, what="slice")
     click.secho(f"Created: conductor/{filename}", fg="green")
     click.echo(f"Update conductor/index.md → Active Slice: conductor/{filename}")
 

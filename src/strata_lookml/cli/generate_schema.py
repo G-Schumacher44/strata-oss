@@ -12,6 +12,8 @@ from pathlib import Path
 
 import click
 
+from strata_lookml.safe_paths import write_text_no_follow
+
 # Table names come from LookML `sql_table_name` / derived-table SQL, i.e. repo-controlled text.
 # Only the dataset path is interpolated into the query (BigQuery cannot parameterize an
 # identifier); table names travel as a query parameter. Every part is still checked against a
@@ -274,7 +276,9 @@ def generate_schema(
     out_path = Path(out).expanduser()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"tables": [{"name": n, "columns": c} for n, c in sorted(all_columns.items())]}
-    out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_text_no_follow(
+        out_path, json.dumps(payload, indent=2, sort_keys=True) + "\n", what="schema facts"
+    )
 
     click.echo()
     click.echo("─" * 52)

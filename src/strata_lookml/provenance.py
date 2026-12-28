@@ -18,21 +18,66 @@ from typing import Any
 _GIT_TIMEOUT = 30
 # `git status` refreshes and rewrites .git/index when file stat info changed (a touched mtime);
 # optional locks off makes every call here a pure read. Set as both flag and env, belt and braces.
-# The analysed repo's .git/config is not ours: `core.fsmonitor` naming a program would make
-# `git status` run it, so it is forced off for every call.
-_GIT_PREFIX = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false"]
+_GIT_PREFIX = ["git", "--no-optional-locks"]
 
 
-def _git_env() -> dict[str, str]:
-    return {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+def _git_env(repo: Path) -> dict[str, str]:
+    """The environment for a git call on `repo`, which may not be the user's own project.
+
+    Git runs offline with its own settings and the user's global config, so Git LFS still applies.
+    """
+    env = {
+        **os.environ,
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "",
+    }
+    overrides = [("core.fsmonitor", "false"), *_filter_overrides(repo, env)]
+    # GIT_CONFIG_* rather than `-c`: a filter's name can contain "=", which `-c` would split on.
+    start = int(env.get("GIT_CONFIG_COUNT") or 0)
+    for i, (key, value) in enumerate(overrides, start):
+        env[f"GIT_CONFIG_KEY_{i}"] = key
+        env[f"GIT_CONFIG_VALUE_{i}"] = value
+    env["GIT_CONFIG_COUNT"] = str(start + len(overrides))
+    return env
 
 
-def _git(repo: Path, *args: str) -> str | None:
-    """stdout of a read-only git call, or None when git is absent, fails, or `repo` is no checkout."""
+def _filter_overrides(repo: Path, env: dict[str, str]) -> list[tuple[str, str]]:
+    """Settings that switch off each filter defined in the repo's own config."""
+    proc = subprocess.run(
+        [*_GIT_PREFIX, "-C", str(repo), "config", "--null", "--show-scope", "--name-only"]
+        + ["--get-regexp", r"^filter\."],
+        env=env,
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        timeout=_GIT_TIMEOUT,
+        check=False,
+    )
+    fields = proc.stdout.split("\0")
+    names = {
+        key.removeprefix("filter.").rpartition(".")[0]
+        for scope, key in zip(fields[::2], fields[1::2], strict=False)
+        if scope in ("local", "worktree")
+    }
+    return [
+        (f"filter.{name}.{setting}", value)
+        for name in sorted(names)
+        for setting, value in (
+            ("clean", ""),
+            ("smudge", ""),
+            ("process", ""),
+            ("required", "false"),
+        )
+    ]
+
+
+def run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
+    """A read-only git call on `repo`, or None when git is absent or does not finish."""
     try:
-        proc = subprocess.run(
+        return subprocess.run(
             [*_GIT_PREFIX, "-C", str(repo), *args],
-            env=_git_env(),
+            env=_git_env(repo),
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT,
@@ -40,7 +85,12 @@ def _git(repo: Path, *args: str) -> str | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return proc.stdout if proc.returncode == 0 else None
+
+
+def _git(repo: Path, *args: str) -> str | None:
+    """stdout of a read-only git call, or None when git is absent, fails, or `repo` is no checkout."""
+    proc = run_git(repo, *args)
+    return proc.stdout if proc is not None and proc.returncode == 0 else None
 
 
 def git_source(repo: str | Path) -> dict[str, Any] | None:
@@ -54,7 +104,13 @@ def git_source(repo: str | Path) -> dict[str, Any] | None:
     if commit is None:
         return None
     branch = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
-    status = _git(root, "status", "--porcelain", "--untracked-files=normal", "--", ".")
+    # `--ignore-submodules=dirty` still reports a submodule on another commit, but leaves its
+    # working tree alone.
+    status = _git(
+        root,
+        *("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty"),
+        *("--", "."),
+    )
     return {
         "commit": commit.strip(),
         "branch": branch.strip() if branch and branch.strip() else "detached",
@@ -116,11 +172,11 @@ def materialised(repo: str | Path, commit: str) -> Iterator[Path]:
         try:
             proc = subprocess.Popen(
                 [*_GIT_PREFIX, "-C", str(root), "archive", "--format=tar", commit],
-                env=_git_env(),
+                env=_git_env(root),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
             )
-        except OSError as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             raise InvalidInput(f"git is not available: {exc}") from exc
         assert proc.stdout is not None and proc.stderr is not None
         try:

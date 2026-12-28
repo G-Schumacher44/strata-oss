@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from strata_lookml.safe_paths import resolves_within
+
 FIELD_KINDS = {"dimension", "dimension_group", "measure", "filter", "parameter"}
 LIST_KEYS = FIELD_KINDS | {"view", "explore", "join", "include", "dashboard", "lookml_dashboard"}
 _NEXT_PROPERTY = re.compile(r"\w+\s*:|\}")
@@ -276,9 +278,14 @@ def lkml_paths(repo_path: str | Path) -> list[Path]:
     """The .lkml files the IR is built from, sorted."""
     root = Path(repo_path)
     real_root = root.resolve()
-    # A symlinked .lkml that resolves outside the repo would pull arbitrary local files into
-    # the IR (and into MCP answers); skip it.
-    return sorted(p for p in root.rglob("*.lkml") if p.resolve().is_relative_to(real_root))
+    return sorted(p for p in root.rglob("*.lkml") if _is_lkml_file(p, real_root))
+
+
+def _is_lkml_file(path: Path, real_root: Path) -> bool:
+    # Only LookML inside the repo is read, so a link to anything else is skipped.
+    if not resolves_within(path, real_root) or path.is_dir():
+        return False
+    return not path.is_symlink() or path.resolve().suffix == ".lkml"
 
 
 def parse_repo(repo_path: str | Path) -> list[ParsedFile]:
@@ -293,6 +300,10 @@ def parse_repo(repo_path: str | Path) -> list[ParsedFile]:
             parsed.append(_unread(path, root, exc.detail, exc.line))
         except UnicodeDecodeError:
             parsed.append(_unread(path, root, "not UTF-8 text", None))
+        except RecursionError:
+            parsed.append(_unread(path, root, "nested too deeply", None))
+        except OSError as exc:
+            parsed.append(_unread(path, root, f"cannot be read ({exc.strerror})", None))
     return parsed
 
 
