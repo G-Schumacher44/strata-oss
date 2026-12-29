@@ -2,22 +2,21 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-28 — claude/shorter-readme (corrected docs, shorter README, demo)
+## Date: 2026-12-28 — chore/public-text-check (a check before Claude Code posts here)
 
-Commit: 51c53ee
+Commit: fe427d8
   (The implementation commit; the PR squash-merges.)
-Conductor Mode: Patch — documentation, help text and doc tests. `GOVERNANCE.md` and the `conductor/` rules are unchanged; the `AGENTS.md` files under `src/strata_lookml/` have factual corrections. One line of the StrataBot comment changes: it says to run `strata check`, not `make ci`.
-Context Budget: medium
-Context Loaded: AGENTS.md, handoff-log, README, docs/, the CLI help and the MCP tool list.
-Exact Next Steps: operator review and merge. PyPI shows the new README from the next release.
+Conductor Mode: Patch — repository tooling for contributors. The `strata-lookml` package is unchanged.
+Context Budget: low
+Context Loaded: AGENTS.md, CONTRIBUTING.md, handoff-log.
+Exact Next Steps: operator review and merge.
 
 ### What changed
 
-- Docs, help text and bundled skills match the released behavior.
-- The README is about 120 lines with a demo recording. Its detail moved to `docs/`: getting started, how it works, CI, workbench, MCP tools and skills, charts.
-- `tests/test_docs_consistency.py` checks the tool, skill and command tables where they now live, and that links to files and headings in the repo resolve.
-- `scripts/test_mcp_live.py` expects the current dead-code counts.
+- `.claude/hooks/public-text-guard.py` stops a commit, push or post from Claude Code that holds a local path, a key, a link to a Claude session or the name of a private repository.
+- `.claude/rules/public-text.md` is a short writing rule for what a script can't judge.
+- `.pre-commit-config.yaml` skips `.claude/`, and CONTRIBUTING.md says what the hook does and how to let text through.
 
 ### Gates
 
-ruff, format, mypy and `gen_reference.py --check` clean. pytest passes except three tests that also fail on main on the machine used here and pass in CI: one each in `test_bootstrap.py`, `test_diff.py` and `test_workbench_render.py`. Every Strata command in the README was run from a fresh clone.
+ruff and format clean, and both `strata check` runs exit 0. pytest passes except two tests that also fail on main on the machine used here: one each in `test_bootstrap.py` and `test_diff.py`.
