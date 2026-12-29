@@ -70,7 +70,8 @@ Pass `model` only if the ticket scopes the work to one model.
 
 **Step 2 — One navigate call**
 
-Call `strata_mcp.strata_navigate(anchor, model, ticket_text)`.
+Call `strata_mcp.strata_navigate(anchor=anchor, model=model, ticket=ticket_text)`. The parameter is
+named `ticket`.
 
 The returned brief contains, as applicable:
 - `anchor_type` — how the anchor was classified

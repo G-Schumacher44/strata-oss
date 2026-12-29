@@ -34,7 +34,8 @@ version: 0.1.0
 
 ## Allowed Tools
 
-- `strata_mcp.strata_explore_deps` — get available fields from the explore
+- `strata_mcp.strata_explore_deps` — get the explore's base view, joins and field count (no field names)
+- `strata_mcp.strata_find_field` — search field names in those views
 - `strata_mcp.strata_dead_code_register` — check if explore is live
 - `looker_mcp.get_explore_fields` — get full field list with labels
 - `looker_mcp.create_dashboard` — final creation step
@@ -55,11 +56,11 @@ version: 0.1.0
 ## Procedure
 
 1. Check explore is live: `strata_mcp.strata_dead_code_register` → if explore appears, **HALT** (dead code warning)
-2. Get available fields: `strata_mcp.strata_explore_deps(explore, model)` → note measures and dimensions
+2. Get available fields: `looker_mcp.get_explore_fields` → note measures and dimensions. Without Looker, get the views from `strata_mcp.strata_explore_deps(explore, model)` and search their fields with `strata_mcp.strata_find_field`
 3. Select template based on audience:
    - `executive` → `executive_kpi_v1`
-   - `operational` → `operational_monitor_v1`
-   - `analytical` → `trend_analysis_v1` (default if uncertain)
+   - `operational` → `operational_monitor_v1` (default if uncertain)
+   - `analytical` → `operational_monitor_v1` (there is no separate analytical template)
 4. Read the selected template file from `skills/bi/visualization/templates/`
 5. Fill all `REQUIRED` fields from the available field list:
    - Primary measure: the field that most directly answers `business_ask`

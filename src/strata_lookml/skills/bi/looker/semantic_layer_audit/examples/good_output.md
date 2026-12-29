@@ -19,7 +19,6 @@
 | Schema drift hits | 23 (8 views affected) | HIGH |
 | Unused PDTs | 4 (~$2,100/mo estimated build cost) | MEDIUM |
 | Orphaned views | 14 | LOW |
-| Orphaned fields | 47 | LOW |
 
 ---
 

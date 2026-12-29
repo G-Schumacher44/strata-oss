@@ -39,7 +39,7 @@ strata generate-schema \
 
 Read the output. You will see:
 - How many physical tables the IR references
-- Which tables are being skipped (no BQ dataset prefix — these are CTEs, expected)
+- Which tables are being skipped (the name has no dataset, or no project and no `--bq-project`)
 - Which BQ datasets would be queried and how many tables per dataset
 
 **Stop here if** the dataset list looks wrong. The `connection:` names in LookML
@@ -65,7 +65,7 @@ in BQ at all — skip those datasets intentionally.
 strata generate-schema \
   --repo /path/to/lookml \
   --out /tmp/schema_facts_new.json \
-  --existing tests/fixtures/schema_facts.json \
+  --existing /path/to/schema_facts.json \
   --bq-project my-gcp-project  # only needed for 2-part table names
 ```
 
@@ -98,7 +98,7 @@ Delta vs existing fixture:
 | `updated` + columns added only | Additive change — safe to commit new fixture |
 | `missing` table | Table dropped or renamed — investigate before committing; may be intentional decommission |
 | `unchanged` only | No schema change since last refresh — commit to record the timestamp |
-| CTE names in "skipped" list | Expected — these are false positives from `_sql_upstreams()` regex; ignore |
+| Names in "skipped" list | Strata could not tell the dataset or project, so the table was not checked. Pass `--bq-project`, or look at the view's `sql_table_name` |
 
 ---
 
@@ -129,9 +129,9 @@ A removed column on an active view with high query count is urgent.
 - Delta is larger than expected (>10% change in column inventory)
 
 ```bash
-cp /tmp/schema_facts_new.json tests/fixtures/schema_facts.json
-make ci REPO=/path/to/lookml SCHEMA=tests/fixtures/schema_facts.json
-git add tests/fixtures/schema_facts.json
+cp /tmp/schema_facts_new.json /path/to/schema_facts.json
+strata check --repo /path/to/lookml --schema-fixture /path/to/schema_facts.json
+git add /path/to/schema_facts.json
 git commit -m "chore: refresh schema facts — <date>"
 ```
 
@@ -178,4 +178,4 @@ Keep agents scoped to Step 1–2 of this skill unless drift investigation is nee
 | `generate_schema_facts.py --existing <path>` | Diff against current fixture |
 | `strata_schema_drift` (MCP) | Structured drift hits after refresh |
 | `strata_dead_code_register` (MCP) | Cross-ref zombie views with drift |
-| `make ci SCHEMA=<path>` | Full CI gate with new fixture |
+| `strata check --repo <repo> --schema-fixture <path>` | Integrity gate and drift count with the new fixture (add `--fail-on drift` to fail on drift) |

@@ -36,7 +36,7 @@ version: 0.1.0
 - `strata_mcp.strata_dead_code_register` — full dead explore + zombie view list
 - `strata_mcp.strata_schema_drift` — column-level drift hits
 - `strata_mcp.strata_pdt_costs` — PDT build ledger, unused PDTs
-- `strata_mcp.strata_list_orphans` — orphaned views and fields
+- `strata_mcp.strata_list_orphans` — orphaned views (it does not find orphaned fields)
 - `strata_mcp.strata_explore_deps` — per-explore join graph (for flagged explores)
 
 ---
@@ -51,12 +51,12 @@ version: 0.1.0
 
 ## Procedure
 
-1. `strata_ir_status` → node counts, cache age. Flag stale cache (> 24h) as caveat.
+1. `strata_ir_status` → node counts and `built_at`. If the LookML changed after `built_at`, restart the MCP server or note it as a caveat.
 2. `strata_usage_summary` → confirm L1 data present. If `usage_checked: false` → note limited visibility (no usage data; set `STRATA_USAGE_FIXTURE`).
 3. `strata_dead_code_register` → count dead explores, zombie views. Compute % of total explores.
 4. `strata_schema_drift` → group drift hits by view. Flag views with > `drift_threshold` hits as HIGH RISK.
 5. `strata_pdt_costs` → count unused PDTs and estimated build cost.
-6. `strata_list_orphans` → count orphaned views and fields.
+6. `strata_list_orphans` → count orphaned views.
 7. `[JUDGMENT]` Dead explore rate > 30% → flag as CRITICAL (semantic layer significantly overgrown).
 8. `[JUDGMENT]` For each HIGH RISK drift view: does it back a dead or live explore? Live + drifted = most urgent.
 9. Produce risk surface table ranked by severity.
@@ -66,7 +66,7 @@ version: 0.1.0
 
 ## Stop Conditions
 
-- IR not built (no cache, no repo path) → halt, instruct on `make ci`
+- IR not built (no cache, no repo path) → halt, tell the user to set `STRATA_REPO_PATH` and run `strata build`
 - L1 not available and model not specified → proceed with caveat, note all dead code findings are structural only (no usage evidence)
 
 ---
@@ -91,7 +91,6 @@ version: 0.1.0
 | Schema drift hits | {n} ({views} views affected) | HIGH / MEDIUM |
 | Unused PDTs | {n} | MEDIUM |
 | Orphaned views | {n} | LOW |
-| Orphaned fields | {n} | LOW |
 
 ---
 

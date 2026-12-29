@@ -70,8 +70,8 @@ def outputs(
 ) -> None:
     """Build the IR and write JSON artifacts (dead code, PDT costs, drift, catalog).
 
-    Writes one JSON file per artifact type to OUT/. Use these as input to
-    `strata dashboard` or feed them directly to your reporting pipeline.
+    Writes one JSON file per artifact type to OUT/. Feed them to your
+    reporting pipeline.
     """
     from strata_lookml.outputs import write_artifacts
     from strata_lookml.pipeline import build_graph

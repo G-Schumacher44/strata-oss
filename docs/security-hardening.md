@@ -3,7 +3,7 @@
 ## What Strata Reads And Writes
 
 Strata never modifies `.lkml` content, and never writes to a Looker instance, BigQuery, Slack,
-or Jira. Its writes are local files. Every command that writes or deletes files, as of 0.1.9:
+or Jira. Its writes are local files. Every command that writes or deletes files, as of 0.3.1:
 
 | Command | Writes |
 |---|---|
@@ -11,17 +11,21 @@ or Jira. Its writes are local files. Every command that writes or deletes files,
 | `strata_render_chart` (MCP tool) | One `.html` file, only under `~/.strata/output/` or `/tmp/`; other paths and other extensions are refused. |
 | `strata build` | The IR cache: the same `~/.strata/cache/` entry as the MCP server, or `--cache` / `STRATA_CACHE_PATH` (refused if that path is a symlink, a `.lkml`/`.lookml` file, a directory, or an existing file that is not a Strata IR cache, such as an unrelated SQLite database). |
 | `strata outputs` | JSON artifacts under `--out`, plus a `.strata-output` marker file that lets `strata clean` recognise the directory as Strata's. None of them is written through a symlink. |
-| `strata workbench --out` / `strata dashboard --out` | One file, `dashboard.html`, under `--out` (plus the IR cache, as for the workbench). Never the triage store: the export opens none. |
-| `strata workbench` (and `strata dashboard` without `--out`) | The IR cache, exactly as the MCP server writes it (reused on a second start when its inputs are unchanged), and the triage acknowledgements store (next row) when a page acknowledges a finding (`POST /api/triage`). Nothing else: no artifacts, no files in the repo; a `--baseline` file is read, never written. |
+| `strata workbench --out` / `strata dashboard --out` | One file, `dashboard.html`, under `--out`, never written through a symlink (plus the IR cache, as for the workbench). Never the triage store: the export opens none. |
+| `strata workbench` (and `strata dashboard` without `--out`) | The IR cache, exactly as the MCP server writes it (reused on a second start when its inputs are unchanged), and the triage acknowledgements store (see its row below): when a page acknowledges a finding (`POST /api/triage`), and when a page is viewed after an acknowledged finding has disappeared or come back (it records or clears the date, and drops entries absent for 90 days). Nothing else: no artifacts, no files in the repo; a `--baseline` file is read, never written. |
+| `strata findings` / `ack` / `unack` | The IR cache, exactly as the MCP server writes it, and the triage acknowledgements store. `strata findings` only lists, but it updates the store in the same way as viewing a workbench page. |
+| `strata check --write-baseline FILE` | The baseline JSON at the path the user names, usually inside the LookML repo. Refused for a symlink, a `.lkml`/`.lookml` file, a directory, or an existing file that is not a baseline. Without the option `strata check` writes nothing. |
+| `strata diff` | A temporary directory for the exported refs, deleted at the end. Nothing in the repo. |
 | `strata chart <type>` / `strata-chart` | One HTML file at `--out` (default: a fresh `strata_chart_*.html` in the system temp dir, path printed); any path the user names, never written through a symlink at the final component. The file is set to 0600, including when it already existed. The page carries a Content-Security-Policy that allows no network requests (everything it needs is inline). |
-| `strata query navigate` | `--out`: a Markdown brief at the path the user names. `--chart`: an HTML chart under `~/.strata/output/`. |
+| `strata query navigate` | `--out`: a Markdown brief at the path the user names, never written through a symlink. `--chart`: an HTML chart under `~/.strata/output/`. |
 | `strata conductor init` / `new-slice` | `conductor/` files in the target repo. |
-| Triage acknowledgements (`strata_lookml.triage`, for the workbench and TUI) | `~/.strata/triage/<repo-name>-<sha256(abs repo path)[:12]>.json` (directory 0700, file 0600 on POSIX): the finding ids an engineer acknowledged, outside the LookML repo. Beside it, an empty `<same name>.lock` (0600) that writers hold an OS advisory lock on (`flock` / `msvcrt`); it is never deleted. Written to a temp file and `os.replace`d (an interrupted write keeps the previous file); refused through a symlink or over a file that is not a Strata triage store. Only ids a current finding carries (or already stored) are accepted. `strata check` never reads it: the gate uses the committed baseline only. |
+| Triage acknowledgements (`strata_lookml.triage`, for the workbench and `strata findings` / `ack` / `unack`) | `~/.strata/triage/<repo-name>-<sha256(abs repo path)[:12]>.json` (directory 0700, file 0600 on POSIX): the finding ids an engineer acknowledged, outside the LookML repo. Beside it, an empty `<same name>.lock` (0600) that writers hold an OS advisory lock on (`flock` / `msvcrt`); it is never deleted. Written to a temp file and `os.replace`d (an interrupted write keeps the previous file); refused through a symlink or over a file that is not a Strata triage store. Only ids a current finding carries (or already stored) are accepted. `strata check` never reads it: the gate uses the committed baseline only. |
 | `strata validate` | Appends one row to `~/.strata/logs/validation-<repo-name>-<hash>.log` (dir 0700, file 0600), or to `CONDUCTOR_VALIDATION_LOG`. Nothing is written inside the project being validated. |
 | `strata clean` | **Deletes** under `./output/` only the directories `strata outputs` marked (`./output/` itself or a directory directly in it holding `.strata-output`; symlinks are never followed), then `./output/` if that leaves it empty; the repo's IR cache entry under `~/.strata/cache/`; and every legacy `strata_ir.db` and every `__pycache__` directory under the repo (`--repo` / `STRATA_REPO_PATH`, default: the current directory). A cache at `STRATA_CACHE_PATH` / `--cache` is not deleted. |
 | `strata bootstrap` | In the target repo: `AGENTS.md`, `CLAUDE.md`, `conductor/`, `.mcp.json`, `.cursor/mcp.json` (existing files skipped unless `--force`), and a Strata block appended to `.gitignore`. Outside it: `~/.strata/config.json`. Every destination in the repo must resolve inside it: a symlink (dangling or not, or a loop) that points out of the repo makes the whole run refuse before anything is written. |
-| `strata generate-schema` | `schema_facts.json` at `--out`. |
+| `strata generate-schema` | `schema_facts.json` at `--out`, never written through a symlink. |
 | `strata auth login` / `logout` | `~/.strata/tokens.json` (or `--token-path`): created / deleted; `~/.strata/` created 0700 if missing. |
+| `strata lint --fix` / `--format` (hidden, for work on Strata itself) | Rewrites Python files under `src/` and `tests/` in the current directory. |
 
 Notification delivery stops at payload generation: `scripts/notify.py` builds Slack/Jira
 payloads and requires `--dry-run` to print them — sending is not implemented and the script
@@ -42,8 +46,8 @@ actual delivery yourself.
   [Workbench Server](#workbench-server). With `--out` it writes a file and listens on nothing
   ([Static Export](#static-export)). `strata auth login` listens on
   `127.0.0.1` at the redirect port until a request with the matching `state` arrives on the
-  redirect path, or `--timeout` passes (each connection gets at most 5 seconds to send its
-  request); requests to other paths get 404 and requests with a wrong `state` get 400 and are
+  redirect path, or `--timeout` passes (checked between connections; a connection that is silent for
+  5 seconds is dropped); requests to other paths get 404 and requests with a wrong `state` get 400 and are
   ignored. On Windows the listener binds with `SO_EXCLUSIVEADDRUSE` and without
   `SO_REUSEADDR`, so another process cannot share the port; on POSIX it sets `SO_REUSEADDR`,
   which only lets a retry rebind while the previous connection is in TIME_WAIT. The MCP server is stdio-only
@@ -109,7 +113,7 @@ Implemented from Looker's OAuth guide,
 ## LookML Parsing
 
 The parser reads `.lkml` files under the repo root. Symlinks whose target resolves outside the
-repo root are skipped. Parsing never executes LookML, SQL, or Liquid.
+repo root, or is not a LookML file, are skipped. Parsing never executes LookML, SQL, or Liquid.
 
 ## Prompt Injection
 
@@ -186,8 +190,9 @@ builds a filesystem path from a request:
     send that without a CORS preflight, and the workbench never grants one;
   - `X-Strata-Token` equals the process token (`hmac.compare_digest`; 403 otherwise);
   - `Content-Length` is present and numeric (411 if missing or with `Transfer-Encoding`, 400 if
-    malformed) and at most 64 KB (413). The body then gets 5 seconds to arrive (the server is
-    single-threaded), and one shorter than its length is 400;
+    malformed) and at most 64 KB (413). Each read of the body times out after
+    5 seconds of silence, and a body shorter than its length is 400. The server is
+    single-threaded, so a slow or idle local client can delay other requests;
   - the body is a UTF-8 JSON object with only those keys, `action` one of the two, `ids` a
     non-empty list of non-empty strings, and `note` a string sent only with `ack` (400).
 

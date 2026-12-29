@@ -8,8 +8,8 @@
 ## What this layer is
 
 Takes an enriched `IRGraph` and produces structured verdicts and evidence slices for each
-explore. Deterministic verdicts require no LLM. Narrative synthesis (L2 proper) may use
-one — but that path is agent-driven, not automated.
+explore. The verdicts come from rules and the package calls no LLM. Narrative synthesis is
+done by the reader's own agent, over the structured output.
 
 ## Hard constraints
 
@@ -26,17 +26,20 @@ one — but that path is agent-driven, not automated.
 | File | Responsibility |
 |---|---|
 | `slices.py` | `build_explore_slice()` — assembles structured context dict for one explore: usage, dead code evidence, PDT evidence, content references |
-| `verdicts.py` | `deterministic_verdict()` — rules-based kill/keep/deprecate signal; `validate_verdict()` — checks evidence completeness |
+| `verdicts.py` | `deterministic_verdict()` — rules-based keep/deprecate/review signal; `validate_verdict()` — checks evidence completeness |
 
 ## Verdict types
 
+`deterministic_verdict()` returns one of three:
+
 | Verdict | Meaning |
 |---|---|
-| `kill` | Dead by both signals (0 queries + no content references) |
-| `deprecate` | Stale usage but referenced content — soft deprecation candidate |
-| `hide` | Low usage, no content — hide from UI before removing |
-| `keep` | Active usage or content references present |
-| `review` | Ambiguous signal — needs human or LLM review |
+| `deprecate` | Dead by both signals (0 queries + no content references) |
+| `keep` | At least one query in the usage window |
+| `review` | Anything else, for example no queries but content references, or no usage facts |
+
+`validate_verdict()` also accepts `kill` and `hide`, for a verdict written by a person or an
+agent. The rules never return them.
 
 ## Evidence IDs
 

@@ -1,8 +1,8 @@
 # Notifications Setup
 
 Strata notifications are payload-first. The offline gate builds Slack Block Kit
-and Jira issue JSON with `scripts/notify.py --dry-run`; delivery can be wired by
-CI secrets after the payloads are reviewed.
+and Jira issue JSON with `scripts/notify.py --dry-run`. Sending is not implemented.
+The steps below prepare a delivery step that you write yourself.
 
 ## Slack
 
@@ -20,7 +20,7 @@ CI secrets after the payloads are reviewed.
 
 ## Current Posture
 
-Slice 13 intentionally stops at payload generation. Sending is a deployment
+Strata intentionally stops at payload generation. Sending is a deployment
 choice because every workspace differs on webhook, bot, approval, and routing
 requirements.
 

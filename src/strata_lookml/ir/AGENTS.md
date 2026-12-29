@@ -2,7 +2,7 @@
 
 **Layer:** L0 (the foundation)
 **Full governance:** `GOVERNANCE.md`
-**Authority:** `AGENTS.md` (root) → `intent.md` → `conductor/index.md` → active slice → this file
+**Authority:** `AGENTS.md` (root) → `conductor/index.md` → active slice → this file
 
 ---
 
@@ -30,7 +30,7 @@ Parse once. Cache. Serve forever.
 |---|---|
 | `types.py` | `IRNode`, `IREdge`, `IRGraph` dataclasses — the contract every other layer depends on |
 | `parser.py` | Parse LookML files → raw dict trees with Strata's in-house parser |
-| `builder.py` | Build NetworkX DiGraph from parsed trees (nodes + edges per `intent.md §3`) |
+| `builder.py` | Build NetworkX DiGraph from parsed trees (node and edge kinds in `types.py`) |
 | `resolver.py` | **The hard problem.** Full extends + refinement chain resolution before any orphan signal |
 | `store.py` | Serialize/deserialize `IRGraph` ↔ SQLite cache (stdlib sqlite3 only) |
 

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before filing, search [existing issues](https://github.com/G-Schumacher44/strata-oss/issues) and the README roadmap.
+        Before filing, search [existing issues](https://github.com/G-Schumacher44/strata-oss/issues).
 
   - type: dropdown
     id: area

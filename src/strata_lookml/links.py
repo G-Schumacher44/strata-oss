@@ -3,7 +3,7 @@
 Paths follow the workbench URL scheme: `/explore/<model>.<explore>`, `/view/<v>`, `/pdt/<v>`,
 `/table/<dataset.table>`, `/field/<view>.<field>`, `/finding/<id>`, `/graph?focus=<node-id>`. `link` joins a path to the
 configured base; with no base there is no link (a guessed port would be wrong). Plain Python:
-check, PR reports, MCP, the workbench and the TUI all link through here.
+check, PR reports, MCP and the workbench all link through here.
 """
 
 from __future__ import annotations

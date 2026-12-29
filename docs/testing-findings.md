@@ -1,9 +1,11 @@
 # Strata Testing Findings
 
-Verified: 2026-06-06. All numbers sourced from actual output artifacts.
+Snapshot of 2026-06-06, taken from actual output artifacts. The playground matrix, finding counts,
+artifact list and known gaps were checked again on 0.3.0. The CI results and agent benchmarks are
+the June numbers, and the test suite has grown a lot since.
 
-> **Synthetic data:** all dollar figures in this document come from the synthetic `gcs_analytics` and
-> `enterprise_mono` demo fixtures. They are illustrative, not measurements of any real warehouse.
+> **Synthetic data:** `gcs_analytics` and `enterprise_mono` are made up, including their tables, schema
+> changes, usage and dollar figures. Nothing here was measured on a real warehouse.
 
 ---
 
@@ -12,19 +14,19 @@ Verified: 2026-06-06. All numbers sourced from actual output artifacts.
 | | thelook | gcs_analytics | enterprise_mono |
 |---|---|---|---|
 | **Purpose** | Parser + resolver baseline | L1 enrichment + drift | Enterprise stress test |
-| **Models** | 1 | 3 | 19 |
-| **Explores** | ~9 | 7 | 34 |
-| **PDTs** | 0 | 2 | 5 |
+| **Models** | 2 | 2 | 19 |
+| **Explores** | 8 | 7 | 34 |
+| **PDTs** | 2 | 2 | 5 |
 | **Connection** | thelook | acme-analytics | acme-analytics + 2 legacy |
 | **Cross-model extends** | No | No | Yes |
-| **Schema fixtures** | No | Yes | Yes |
+| **Schema fixtures** | Yes | Yes | Yes |
 | **Legacy clusters** | No | No | Yes (3 decommissioned models) |
 | **Zombie views** | Yes (1) | Yes (2) | Yes (5) |
-| **Zombie PDTs** | No | No | Yes |
+| **Zombie PDTs** | Yes (1) | No | Yes (2) |
 
 ---
 
-## CI Results — All Playgrounds
+## CI Results — All Playgrounds (June 2026)
 
 | Playground | Tests | validate.py | Scenario gates | Replay | Outputs |
 |---|---|---|---|---|---|
@@ -61,6 +63,17 @@ Period: 2026-05-07 → 2026-06-06 (30 days)
 **Total dead code (thelook): 6** — 4 dead explores + 1 orphan view + 1 zombie view.
 
 `pdt_daily_revenue` is a zombie view detected by the L1 zombie view pass (2026-06-06). Not previously surfaced because the orphan view check only catches views with no explore reference at all — `pdt_daily_revenue` was referenced by explores, but all those explores are dead.
+
+`strata check` also counts 1 `unresolved` name: the explore `order_items_extended` is based on a view that is not declared.
+
+### PDT Ledger
+
+*Synthetic usage fixture (thelook).*
+
+| PDT | Builds | Cost | Status | Backed by |
+|---|---|---|---|---|
+| pdt_daily_revenue | 720 | $432.00 | **zombie** | strata_playground.dead_revenue_report |
+| pdt_order_summary | 30 | $13.50 | active | strata_playground.user_lifetime_value |
 
 ### Schema Drift
 
@@ -124,7 +137,7 @@ Period: 2026-05-07 → 2026-06-06 (30 days)
 | Active explores | 28 |
 | Dead explores | 6 |
 | Zombie views | 5 |
-| Schema drift hits (real) | 14 |
+| Schema drift hits | 14 |
 | Schema drift hits (CTE false positive) | 0 (fixed — CTE names stripped in `_sql_upstreams()`) |
 | Models | 19 |
 | Legacy/decommissioned models | 3 |
@@ -177,7 +190,7 @@ Views referenced exclusively by dead explores. Structurally connected to the IR 
 
 The zombie PDT views (`pdt_attribution_full_funnel`, `pdt_customer_value_score`) appear in both the PDT ledger (for cost context) and the dead code register (for removal action). The dead_code_register is the authoritative "remove this" list.
 
-### Schema Drift — Real Hits (7)
+### Schema Drift — Hits (7)
 
 | View | Table | Dropped Column | Fields Affected |
 |---|---|---|---|
@@ -187,21 +200,21 @@ The zombie PDT views (`pdt_attribution_full_funnel`, `pdt_customer_value_score`)
 | legacy_inventory_snapshot | silver.int_inventory_risk | reorder_threshold | reorder_threshold |
 | legacy_inventory_snapshot | silver.int_inventory_risk | warehouse_zone | warehouse_zone |
 
-### Schema Drift — Live BQ Ground Truth (2026-06-06)
+### Schema Drift — `int_inventory_risk` (2026-06-06)
 
-`tests/fixtures/enterprise_schema_facts.json` replaced with a live pull from `acme-analytics` via `scripts/generate_schema_facts.py`. 173 columns across 12 tables.
+`tests/fixtures/enterprise_schema_facts.json` was replaced with a larger synthetic set: 173 columns across 12 tables. `acme-analytics` is a made-up company, and none of this data comes from a real one.
 
-**New hits vs hand-crafted fixture — `int_inventory_risk` migration (9 hits):**
+**New hits compared with the first fixture (9 hits):**
 
 | Column | Fields Affected | Notes |
 |---|---|---|
-| `attention_score` | `avg_attention_score` | dropped from real BQ |
-| `ingest_dt` | `ingest_dt` | renamed to `ingestion_dt` in BQ, LookML not updated |
+| `attention_score` | `avg_attention_score` | dropped |
+| `ingest_dt` | `ingest_dt` | renamed to `ingestion_dt` in the fixture, LookML not updated |
 | `locked_capital` | `total_locked_capital` (×2) | dropped, affects `int_inventory_risk` + `legacy_inventory_snapshot` |
 | `risk_tier` | `high_risk_product_count`, `risk_tier` (×3) | dropped, affects both views |
 | `warehouse_zone` | `warehouse_zone` | pre-existing (also in legacy view) |
 
-The hand-crafted fixture included these columns — the live pull reveals they were removed in a real schema migration that LookML was never updated to reflect. Seven silent failures that surface at query time, not at compile time.
+The first fixture included these columns. The new one leaves them out, to act out a schema change that LookML was never updated to match. In a real project, each of these would fail when someone runs a query, not when the LookML is saved.
 
 **Total drift: 14** (3 from `int_attributed_purchases` + 2 from `int_customer_retention_signals` + 9 from `int_inventory_risk`)
 
@@ -232,11 +245,12 @@ Previously: `clv_base`, `enriched`, `scored` from `pdt_customer_value_score` wer
 | dead_code_register.json | Dead explores + orphan views + zombie views with dual evidence |
 | pdt_ledger.json | All PDTs, build counts, costs, explore backers, status |
 | schema_drift.json | Missing column/table hits with field → table → source traceability |
-| migration_impact.json | Blast radius per explore (fields, joins, content) |
-| cleanup_roadmap.json | Prioritized cleanup steps with cost/risk labels |
-| validation_scope.json | What was and wasn't validated, offline tier, fixture period |
+| migration_impact.json | One entry per physical table: the views, explores and fields that read it |
+| cleanup_roadmap.json | Cleanup steps in order: dead code, PDTs (with cost), schema drift |
+| not_loaded.json | Views and explores the LookML names but the repo does not declare |
+| validation_scope.json | `changed`, `explores` and `unmatched` for a given set of changed objects |
 
-8 artifacts per run. All deterministic — same fixtures produce identical output.
+9 artifacts per run. All deterministic — same fixtures produce identical output.
 
 ---
 
@@ -244,7 +258,7 @@ Previously: `clv_base`, `enriched`, `scored` from `pdt_customer_value_score` wer
 
 One-off manual benchmark (2026-06-06), not a pinned/repeatable harness — token counts and
 wall time will vary run to run. Haiku given: working dir, task description, pointer to
-`skills/strata_schema_refresh.md`. Instructed to run dry-run only and stop.
+`src/strata_lookml/skills/governance/strata_schema_refresh.md`. Instructed to run dry-run only and stop.
 
 | Playground | Tokens | Tool Calls | Wall Time | Result |
 |---|---|---|---|---|
@@ -295,10 +309,11 @@ If runbook read is skipped (pure CI mode), ~12K tokens per playground is achieva
 | Extends chain resolution | partial | partial | ✅ cross-model |
 | Orphan view detection | ✅ (1) | ✅ (2) | — |
 | Zombie view detection | ✅ (1) | ✅ (2) | ✅ (5) |
-| Dead explore detection | — | ✅ | ✅ (6) |
-| PDT cost tracking | — | ✅ | ✅ |
-| Zombie PDT detection | — | partial | ✅ |
-| Schema drift (column) | — | ✅ | ✅ (7 real) |
+| Dead explore detection | ✅ (4) | ✅ (2) | ✅ (6) |
+| PDT cost tracking | ✅ | ✅ | ✅ |
+| Zombie PDT detection | ✅ (1) | — | ✅ (2) |
+| Schema drift (table) | ✅ (1) | ✅ (1) | — |
+| Schema drift (column) | — | — | ✅ (14) |
 | Schema drift (CTE FP) | — | — | ✅ documented |
 | Cross-model extends | — | — | ✅ |
 | Legacy connection clusters | — | — | ✅ |
@@ -313,7 +328,7 @@ If runbook read is skipped (pure CI mode), ~12K tokens per playground is achieva
 |---|---|---|
 | Live Looker smoke | external gate pending | OAuth client registration + test instance URL required |
 | `pdt_retention_signals` — unused flag vs. dead flag | correct behavior | PDT is defined but view has no explore backer; surfaces as unused PDT + dead view independently |
-| thelook has no schema fixture | by design | thelook is a structural-only playground; L1 schema drift not exercised there |
+| Live mode row limit | open | Reads at most 5,000 System Activity rows per query, and stops with an error at that limit. Use a complete exported usage file on a busy instance |
 | Zombie view detection gap | ✅ **fixed** | Views backed only by dead explores now surface in dead_code_register via `enrich.py` zombie view pass |
 | CTE false positives in schema drift | ✅ **fixed** | `_sql_upstreams()` strips WITH-clause CTE names; 3 false positives eliminated, physical table count 15→12 |
 

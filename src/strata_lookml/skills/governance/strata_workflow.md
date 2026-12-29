@@ -14,7 +14,7 @@ that can execute shell commands and read JSON — no codebase knowledge required
 
 ---
 
-## Step 1 — Run the CI suite
+## Step 1 — Run the gate
 
 ```bash
 strata check \
@@ -23,13 +23,10 @@ strata check \
   --schema-fixture tests/fixtures/gcs_schema_facts.json
 ```
 
-This runs in order:
-1. `pytest` — unit + integration tests, incl. the playground scenarios (must all pass)
-2. `strata validate --check-replay` — Conductor spine + replay facts gate
-3. `strata check` — integrity gate on gcs_analytics (unresolved extends, verdict evidence); prints finding counts
-4. `strata outputs` — writes 8 JSON artifacts to `output/gcs_analytics/`
+This runs the integrity gate (unresolved extends, verdict evidence) and prints finding counts. It
+writes nothing and runs no tests. Run `strata outputs` (step 3) for the JSON files.
 
-If any step fails, stop and report the error. Do not proceed to the dashboard.
+If it fails, stop and report the error. Do not proceed to the dashboard.
 
 ---
 
@@ -42,9 +39,9 @@ strata dashboard \
   --schema-fixture tests/fixtures/gcs_schema_facts.json
 ```
 
-Opens `http://127.0.0.1:8765/dashboard.html` in your browser (the URL printed is the one bound). The dashboard is
-self-contained HTML — you can also open `output/gcs_analytics/dashboard.html`
-directly without the server.
+Opens `http://127.0.0.1:8765/findings` in your browser (the URL printed is the one bound). For a file
+you can open without a server, add `--out output/gcs_analytics`. It writes
+`output/gcs_analytics/dashboard.html` and starts no server.
 
 If 8765 is busy, `strata dashboard` falls back to the next free port (8766-8785) and prints
 the URL it bound. An explicit `--port` that is busy fails with an error instead, so pick another
@@ -72,14 +69,16 @@ runs L0-only (structural analysis, no usage enrichment).
 
 ### Repo-agnostic config
 
-Set `STRATA_REPO_PATH` in your shell or `~/.strata/config.json`:
+Set `STRATA_REPO_PATH` in your shell and every command that reads a repo uses it. Or put the path in
+`~/.strata/config.json`:
 
 ```json
 { "repo_path": "/path/to/your/lookml" }
 ```
 
-Then `strata check`, `strata outputs`, and `strata dashboard` all resolve your repo
-automatically. See `strata mcp config` to verify resolution.
+Only `strata query`, `findings`, `ack`, `unack`, `validate` and `mcp` read that file. `strata check`,
+`diff` and `clean` use the current directory instead. `strata build`, `outputs`, `dashboard` and
+`generate-schema` need `--repo` or the variable.
 
 ---
 
@@ -90,9 +89,9 @@ All artifacts land in `output/<repo-name>/`:
 | File | What it tells you |
 |---|---|
 | `catalog.json` | Every model/explore/view/field/PDT/table in the repo |
-| `dead_code_register.json` | Views + explores with zero usage (safe to deprecate) |
-| `pdt_ledger.json` | Each PDT: build count, bytes, cost/period, used/unused |
-| `cleanup_roadmap.json` | Prioritized action list (deprecate / kill PDT / repair schema) |
+| `dead_code_register.json` | Views + explores with zero usage (candidates to deprecate) |
+| `pdt_ledger.json` | Each PDT: build count, bytes, cost/period, status (used, unused, zombie, missing_build_facts, unmatched) |
+| `cleanup_roadmap.json` | Action list in order: deprecate, review PDT cost, repair schema |
 | `schema_drift.json` | IR references tables or columns absent from warehouse schema |
 | `migration_impact.json` | Per physical table: which views and explores break if it changes |
 | `not_loaded.json` | Views and explores the LookML names but the repo does not declare |
@@ -103,15 +102,17 @@ All artifacts land in `output/<repo-name>/`:
 
 ## Step 5 — Interpret the findings
 
-**Dead code** (`dead_code_register.json`): safe to deprecate when `static_reason`
-(structural orphan) AND `usage_reason` (zero queries) both present. Never act on
-static-only signal — extends chains can make views look orphaned when they aren't.
+**Dead code** (`dead_code_register.json`): every record carries both reasons, so read what
+`static_reason` says. "not used as an explore base ..." means no explore uses the view. "exists in
+resolved IR" only means it was found, and the verdict rests on `usage_reason`. Check the usage
+window before you remove it.
 
-**PDT cost** (`pdt_ledger.json`): `status: "unused"` + `estimated_cost_usd > 0` →
-immediate kill candidate. Confirm with the explore team before deleting.
+**PDT cost** (`pdt_ledger.json`): `status: "unused"` or `"zombie"` with
+`estimated_cost_usd > 0` → removal candidate. Confirm with the explore team before deleting.
 
 **Schema drift** (`schema_drift.json`): `missing_table` → LookML points at a table
-that doesn't exist in the warehouse. `missing_column` → a field's SQL references a
+that is not in your schema facts: dropped, renamed, or not exported.
+`missing_column` → a field's SQL references a
 column the warehouse doesn't have. Both are silent breakage; fix before the next deploy.
 
 **Migration impact** (`migration_impact.json`): before touching a physical table,
@@ -170,7 +171,7 @@ but its core never makes HTTP calls.
 | + schema fixture | Schema JSON | Schema drift, migration impact |
 | + BQ MCP | Agent fetches schema via bq_query → writes schema JSON | Same as above, but live |
 | + Looker MCP | Agent fetches usage via Looker API → writes usage JSON | Same as above, but live |
-| + Looker live | `make auth` + `.strata` with LOOKER_URL | Full live: usage + cost pulled directly from Looker system activity |
+| + Looker live | `strata auth login --looker-url <url>`, then `strata outputs --looker-url <url>` | Usage + cost pulled directly from Looker System Activity (at most 5,000 rows per query; it stops with an error at that limit) |
 
 For BQ schema via MCP: query `INFORMATION_SCHEMA.COLUMNS` in your project, write
 the result as schema facts JSON, pass with `--schema-fixture`.
@@ -204,24 +205,23 @@ strata_dead_code_register # full list: [explore] and [view] kinds
 strata_explore_deps       # for each dead explore: verify joins before recommending removal
 ```
 
-Both `static_reason` (structural orphan) AND `usage_reason` (zero queries) must be present
-before flagging for removal. Extends chains can make views look orphaned — the dual-evidence
-rule prevents false positives.
+Every record carries both reasons. Read `static_reason`: "not used as an explore base ..." means no
+explore uses the view. "exists in resolved IR" only means it was found, and the verdict rests on
+`usage_reason`. Check the usage window before you flag it for removal.
 
 ### Workflow 2 — PDT Cost Audit
 
 ```
 strata_usage_summary  # pdt_count, unused_pdt_count
-strata_pdt_costs      # sorted by cost; status="unused" or backed by dead explore = zombie
-strata_impact         # for each zombie: which views/explores depend on its physical table
+strata_pdt_costs      # sorted by view name: sort by estimated_cost_usd yourself; act on "zombie" and "unused"
 ```
 
-A zombie PDT is one that:
-- Has `status: "unused"` (no explore references it), OR
-- Is backed exclusively by explores in the dead code register
+Two statuses matter:
+- `zombie`: every explore that uses the PDT is in the dead code register
+- `unused`: no explore uses it
 
-Cross-reference zombie PDT's `used_by_explores` list with `strata_dead_code_register`
-output to confirm the backing explore has zero queries before recommending deletion.
+`used_by_explores` lists the consumers. Look them up in the `strata_dead_code_register` output to
+confirm they have zero queries before recommending deletion.
 
 enterprise_mono example (synthetic demo fixture): $63,750/30d → ~$765K/yr in zombie compute from 2 PDTs
 (`pdt_attribution_full_funnel` backed by `dead_finance_v2`,
@@ -231,16 +231,15 @@ enterprise_mono example (synthetic demo fixture): $63,750/30d → ~$765K/yr in z
 
 ```
 strata_usage_summary  # schema_drift_count > 0 → proceed
-strata_schema_drift   # list: missing_column (real drift) vs missing_table (often CTE FP)
+strata_schema_drift   # list: missing_column vs missing_table
 strata_query_field    # for each missing_column hit: inspect field SQL to confirm column name
 ```
 
 `missing_column` records are real drift — the field SQL references `${TABLE}.column_name`
 but the warehouse schema doesn't have that column. These are silent breakage.
 
-`missing_table` records are often CTE false positives — `_sql_upstreams()` regex matches
-CTE names in PDT SQL. Check `source_file`: if it's a PDT with nested CTEs (like
-`pdt_customer_value_score`), treat `missing_table` as a false positive.
+`missing_table` records mean the table is not in your schema facts: dropped, renamed, or not
+exported. Check the warehouse before you dismiss one.
 
 ### Workflow 4 — PR Impact / Validation Scope
 
@@ -262,7 +261,7 @@ Three reference repos in `tests/lookml/` with matching fixtures in `tests/fixtur
 
 | Playground | Models | Explores | Focus |
 |---|---|---|---|
-| `thelook` | 1 | 3 | Basic extends, dead explore, active PDT |
+| `thelook` | 2 | 8 | Basic extends, dead explores, one used and one zombie PDT |
 | `gcs_analytics` | 2 | 7 | Gold/silver layer, legacy explores, PDT cost |
 | `enterprise_mono` | 19 | 34 | Cross-model extends, zombie PDTs ($765K/yr, synthetic), 3 legacy connections, schema drift |
 
@@ -270,15 +269,19 @@ Run any playground:
 
 ```bash
 # thelook
-make ci REPO=tests/lookml/thelook USAGE=tests/fixtures/thelook_usage_facts.json
+strata check --repo tests/lookml/thelook \
+  --usage-fixture tests/fixtures/playground_usage_facts.json \
+  --schema-fixture tests/fixtures/playground_schema_facts.json
 
-# gcs_analytics (default)
-make ci
+# gcs_analytics
+strata check --repo tests/lookml/gcs_analytics \
+  --usage-fixture tests/fixtures/gcs_usage_facts.json \
+  --schema-fixture tests/fixtures/gcs_schema_facts.json
 
 # enterprise_mono
-make ci REPO=tests/lookml/enterprise_mono \
-  USAGE=tests/fixtures/enterprise_usage_facts.json \
-  SCHEMA=tests/fixtures/enterprise_schema_facts.json
+strata check --repo tests/lookml/enterprise_mono \
+  --usage-fixture tests/fixtures/enterprise_usage_facts.json \
+  --schema-fixture tests/fixtures/enterprise_schema_facts.json
 ```
 
 The enterprise_mono playground demonstrates the G4 scenario: two PDTs

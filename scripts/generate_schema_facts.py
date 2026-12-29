@@ -172,7 +172,7 @@ def main() -> int:
                 print(f"         {t}")
 
     print()
-    print(f"Run `make ci SCHEMA={out_path}` to see full drift report.")
+    print(f"Run `strata check --repo {args.repo} --schema-fixture {out_path}` for the drift count.")
     return 0
 
 

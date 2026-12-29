@@ -41,8 +41,8 @@ estimated_cost_usd += bytes_processed / 1_000_000_000_000 * 5.0
 
 `bytes_processed` = bytes BigQuery reads from disk storage when building the PDT (from
 `pdt_event_log.bytes_processed` in Looker System Activity). This is disk I/O, not RAM.
-The `$5/TB` rate is standard BQ on-demand pricing. Always label as estimated — actual
-invoice differs for flat-rate/committed-use customers.
+The fixed $5 per TB rate is built into Strata, so check it against your current BigQuery price.
+Always label as estimated: the actual invoice differs, above all for flat-rate/committed-use customers.
 
 ## Dead code signal
 
@@ -51,7 +51,7 @@ An explore is dead when **both** conditions hold:
 2. No content references (dashboards, looks) reference it
 
 Neither condition alone is sufficient. L2 synthesis (`synthesis/verdicts.py`) makes the
-final `keep/kill/deprecate` call — L1 only produces the evidence.
+final `keep/deprecate/review` call — L1 only produces the evidence.
 
 ## Adding a new provider
 

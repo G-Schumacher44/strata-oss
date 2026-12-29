@@ -435,7 +435,7 @@ Show which explores are impacted by a set of changed objects.
 
 `strata query status [OPTIONS]`
 
-Show IR summary: node counts, edge count, and cache age.
+Show IR summary: node counts, edge count, and build time.
 
 - `--repo TEXT` — env `STRATA_REPO_PATH` — LookML repo path (overrides config)
 - `--usage-fixture TEXT` — env `STRATA_USAGE_FIXTURE` — Usage facts JSON for query counts + PDT costs

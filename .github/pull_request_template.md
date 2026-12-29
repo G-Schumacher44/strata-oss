@@ -27,7 +27,7 @@
 
 ## Pre-merge checklist
 
-- [ ] `strata lint` passes (ruff + mypy)
+- [ ] `ruff check`, `ruff format --check` and `mypy` pass (commands in CONTRIBUTING.md)
 - [ ] `pytest` passes locally
 - [ ] `strata check` passes on `gcs_analytics` and `enterprise_mono` playgrounds
 - [ ] L0 and L1 layers remain free of LLM/model calls

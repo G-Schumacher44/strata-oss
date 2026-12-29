@@ -37,9 +37,9 @@ version: 0.1.0
 
 **By hand (CLI):**
 ```bash
-make chart-list                          # see available types
-make chart TYPE=bar DATA=data.json       # render + open in browser
-make chart-save TYPE=line DATA=data.csv OUT=/tmp/trend.html
+strata chart list                                     # see available types
+strata chart bar data.json --open                     # render + open in browser
+strata chart line data.csv --out /tmp/trend.html      # save to a path
 strata-chart bar data.json --title "Revenue by Region" --open
 ```
 

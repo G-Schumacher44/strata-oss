@@ -538,7 +538,7 @@ def _render_navigate_chart(anchor: str, brief: dict[str, Any], open_browser: boo
 @_usage_opt
 @_schema_opt
 def query_status(repo: str | None, usage_fixture: str | None, schema_fixture: str | None) -> None:
-    """Show IR summary: node counts, edge count, and cache age.
+    """Show IR summary: node counts, edge count, and build time.
 
     Quick sanity check that the repo parsed cleanly and the graph has the
     expected number of explores, views, and fields.
@@ -547,8 +547,10 @@ def query_status(repo: str | None, usage_fixture: str | None, schema_fixture: st
     $ strata query status --repo tests/lookml/enterprise_mono \\
         --usage-fixture tests/fixtures/enterprise_usage_facts.json
     {
-      "node_counts": {"explore": 34, "view": 20, "field": 196, "pdt": 5},
-      "edge_count": 378
+      "repo_path": "...", "built_at": "...",
+      "node_counts": {"explore": 34, "view": 20, "field": 196, "pdt": 5, ...},
+      "edge_count": 390,
+      "cache_path": ""
     }
     """
     graph = _build(repo, usage_fixture, schema_fixture)

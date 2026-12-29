@@ -10,10 +10,10 @@
 ## Findings
 
 ### HIGH RISK
-- [ ] Join `order_adjustments`: missing `relationship:` declaration — fanout type unknown. An untyped join defaults to `many_to_many` behavior in Looker, which will silently inflate `orders.total_revenue` whenever `order_adjustments` rows > 1 per order.
+- [ ] Join `order_adjustments`: missing `relationship:` declaration — fanout type unknown. Looker assumes `many_to_one` when it is missing. If that is wrong, it can silently inflate `orders.total_revenue` whenever `order_adjustments` rows > 1 per order.
 
 ### FANOUT RISK
-- [ ] Join `promotions`: `many_to_one` declared but no `fields:` constraint — all 34 promotion fields are exposed in the explore. If analysts select both `promotions.promo_type` and `orders.total_revenue` without understanding the join, results will fan out. Recommend adding `fields: [promotions.promo_type, promotions.discount_pct]` to limit exposure.
+- [ ] Join `promotions`: `one_to_many` declared but no `fields:` constraint — all 34 promotion fields are exposed in the explore. If analysts select both `promotions.promo_type` and `orders.total_revenue` without understanding the join, results will fan out. Recommend adding `fields: [promotions.promo_type, promotions.discount_pct]` to limit exposure.
 
 ### DEAD JOINS
 - [ ] Join `legacy_fulfillment`: view `legacy_fulfillment` has 0 fields in this explore's `fields:` list — join fires on every query but returns no usable fields. Remove or add a `fields:` list.

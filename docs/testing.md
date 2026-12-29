@@ -14,11 +14,11 @@ output artifacts against these playgrounds. No Looker instance, no BigQuery cred
 | | thelook | gcs_analytics | enterprise_mono |
 |---|---|---|---|
 | **Purpose** | Parser + resolver baseline | L1 enrichment + drift | Enterprise stress test |
-| **Models** | 1 | 3 | 19 |
-| **Explores** | ~9 | 7 | 34 |
-| **PDTs** | 0 | 2 | 5 |
+| **Models** | 2 | 2 | 19 |
+| **Explores** | 8 | 7 | 34 |
+| **PDTs** | 2 | 2 | 5 |
 | **Cross-model extends** | No | No | Yes |
-| **Schema fixtures** | No | Yes | Yes |
+| **Schema fixtures** | Yes | Yes | Yes |
 | **Legacy clusters** | No | No | Yes (3 decommissioned models) |
 
 Each playground ships with matching fixture JSON files in `tests/fixtures/` that simulate
@@ -34,6 +34,9 @@ package (the sdist and wheel include only `src/`, `README.md`, `LICENSE`, `NOTIC
 ---
 
 ## Running the Playgrounds
+
+`thelook` and `gcs_analytics` are git submodules. If you cloned without `--recurse-submodules`, run
+`git submodule update --init --recursive` first.
 
 `strata check` gates integrity and prints each playground's finding counts. The scenario
 assertions (each playground still shows the dead code, PDT and drift findings it was built to
@@ -74,20 +77,23 @@ Strata maintains a strict linting and type-checking standard.
 
 ### Local Checks
 
-Before pushing changes, run the unified lint command:
+Before pushing changes, run the commands CI runs:
 
 ```bash
-strata lint
+ruff check src/ tests/ scripts/
+ruff format --check src/ tests/ scripts/
+mypy src/strata_lookml --ignore-missing-imports
 ```
 
-This runs:
-1. **Ruff Check**: Catches style violations, unused imports, and common bugs.
-2. **Mypy**: Validates type safety across `src/strata_lookml`.
+1. **Ruff check**: Catches style violations, unused imports, and common bugs.
+2. **Ruff format**: Checks the formatting.
+3. **Mypy**: Validates type safety across `src/strata_lookml`.
 
 To auto-fix style and format issues:
 
 ```bash
-strata lint --fix --format
+ruff check --fix src/ tests/ scripts/
+ruff format src/ tests/ scripts/
 ```
 
 ### Pre-commit
@@ -102,10 +108,11 @@ pre-commit install
 ### CI Pipeline
 
 Our GitHub Actions workflow (`strata-ci.yml`) executes the following on every push and PR:
-- `ruff check src/ tests/`
-- `ruff format --check src/ tests/`
+- `ruff check src/ tests/ scripts/`
+- `ruff format --check src/ tests/ scripts/`
 - `mypy src/strata_lookml --ignore-missing-imports`
-- `pytest`
+- `python -m pytest`
+- `strata check` and `strata outputs` on the three playgrounds, plus smaller smoke steps
 
 ---
 
@@ -113,11 +120,12 @@ Our GitHub Actions workflow (`strata-ci.yml`) executes the following on every pu
 
 **What it proves:** LookML parse, graph build, extends/refinement resolution, orphan detection.
 
-**Expected:** 0 resolution errors. Every deterministic verdict has evidence. Validation scope
-correctly reports offline tier.
+**Expected:** 0 resolution errors. Every deterministic verdict has evidence. `strata check` also
+counts 1 `unresolved` name: `order_items_extended` is based on a view that is not declared.
 
 **Findings:**
 - 6 dead items: 4 dead explores + 1 orphan view + 1 zombie view
+- 1 zombie PDT: `pdt_daily_revenue`, $432 in the synthetic usage fixture
 - 1 schema drift hit on `analytics.marketing_campaigns` (2-part name, ambiguous BQ project mapping)
 
 ---
@@ -127,12 +135,12 @@ correctly reports offline tier.
 **What it proves:** Usage fixtures enrich the IR with dead-code evidence, PDT costs, schema
 drift, and period metadata without any live dependency.
 
-**Expected:** 8 output artifacts under `output/gcs_analytics/`.
+**Expected:** 9 output artifacts under `output/gcs_analytics/`.
 
 **Findings:**
 - 6 dead items: 2 dead explores + 2 orphan views + 2 zombie views
 - 1 unused PDT: `pdt_retention_signals` — $156/30d (synthetic demo fixture), no explore backer
-- 1 schema drift hit: `fct_demand_forecast` dropped from warehouse
+- 1 schema drift hit: `fct_demand_forecast` is missing from the schema fixture
 
 ---
 
@@ -146,7 +154,7 @@ across legacy views, legacy connection clusters, and dead-explore detection at s
 - 6 dead explores (3 legacy_redshift + 2 zombie-PDT-backer + 1 broken connection)
 - 5 zombie views
 - 2 zombie PDTs: $63,750/30d (~$765K/year; synthetic demo fixture), backed exclusively by dead explores
-- 14 real schema drift hits across 3 legacy tables
+- 14 schema drift hits across 3 legacy tables
 
 ---
 

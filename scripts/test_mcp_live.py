@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Governance investigation driver — calls all 10 MCP tools against a playground.
-Tests tool correctness and prints a human-readable findings report.
+Governance investigation driver — calls 10 of the MCP tools against a playground.
+Checks dead-code and PDT cost totals and prints a human-readable findings report.
 
 Usage:
     python scripts/test_mcp_live.py [--playground enterprise_mono|gcs_analytics|thelook]
@@ -26,7 +26,7 @@ PLAYGROUNDS: dict[str, dict] = {
         "probe_table": "acme-analytics.gold_marts.fct_customer_segments",
         "probe_view": "fct_customer_segments",
         "probe_field": "customer_segment",
-        "expect_dead": 6,
+        "expect_dead": 11,
         "expect_zombie_cost_min": 60000,
     },
     "gcs_analytics": {
@@ -38,7 +38,7 @@ PLAYGROUNDS: dict[str, dict] = {
         "probe_table": "acme-analytics.gold_marts.fct_customer_segments",
         "probe_view": "fct_customer_segments",
         "probe_field": "customer_segment",
-        "expect_dead": 4,
+        "expect_dead": 6,
         "expect_zombie_cost_min": 0,
     },
     "thelook": {
