@@ -5,7 +5,7 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 ## Date: 2026-12-28 — chore/public-text-check (a check before Claude Code posts here)
 
 Commit: fe427d8
-  (The implementation commit; the PR squash-merges.)
+  (The first implementation commit; review fixes follow it, and the PR squash-merges.)
 Conductor Mode: Patch — repository tooling for contributors. The `strata-lookml` package is unchanged.
 Context Budget: low
 Context Loaded: AGENTS.md, CONTRIBUTING.md, handoff-log.
@@ -14,6 +14,7 @@ Exact Next Steps: operator review and merge.
 ### What changed
 
 - `.claude/hooks/public-text-guard.py` stops a commit, push or post from Claude Code that holds a local path, a key, a link to a Claude session or the name of a private repository.
+- Review fixes: the hook also reads files that the same command writes and commits, the commits behind `gh pr create`, and the messages that `--fill` publishes. Allowed paths no longer match longer names.
 - `.claude/rules/public-text.md` is a short writing rule for what a script can't judge.
 - `.pre-commit-config.yaml` skips `.claude/`, and CONTRIBUTING.md says what the hook does and how to let text through.
 
