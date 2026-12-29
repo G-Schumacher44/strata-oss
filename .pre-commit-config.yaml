@@ -1,3 +1,6 @@
+# Copied from elsewhere, so the formatters leave it alone.
+exclude: ^\.claude/
+
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.4.0
