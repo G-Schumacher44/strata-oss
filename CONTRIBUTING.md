@@ -62,6 +62,17 @@ strata check \
 
 `pre-commit install` wires ruff and mypy to run on every commit automatically.
 
+### Claude Code
+
+If you use Claude Code here, `.claude/` adds a check. It stops a commit, push or post that would
+put a private detail in this public repository: a path on your computer, a key, a link to a Claude
+session, or the name of one of your private repositories. It runs on your computer. To know those
+names, it asks GitHub through your own `gh` sign-in and keeps them in `~/.cache` for a day.
+
+To let through text that is fine here, add that exact text on its own line in `.public-text-allow`
+at the root of the repo. The files in `.claude/` are copies, so please open an issue instead of
+editing them.
+
 ## PR process
 
 1. Fork the repo and create a branch from `main`.
