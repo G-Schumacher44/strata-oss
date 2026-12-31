@@ -2,10 +2,10 @@
 
 Current active handoff block only — older entries move to `handoff-archive.md`.
 
-## Date: 2026-12-28 — chore/public-text-check (a check before Claude Code posts here)
+## Date: 2026-12-31 — fix/review-thread-ids (replies to review threads pass the public-text check)
 
-Commit: fe427d8
-  (The first implementation commit; review fixes follow it, and the PR squash-merges.)
+Commit: b618493
+  (The last of five implementation commits; the PR squash-merges.)
 Conductor Mode: Patch — repository tooling for contributors. The `strata-lookml` package is unchanged.
 Context Budget: low
 Context Loaded: AGENTS.md, CONTRIBUTING.md, handoff-log.
@@ -13,11 +13,11 @@ Exact Next Steps: operator review and merge.
 
 ### What changed
 
-- `.claude/hooks/public-text-guard.py` stops a commit, push or post from Claude Code that holds a local path, a key, a link to a Claude session or the name of a private repository.
-- Review fixes: the hook also reads files that the same command writes and commits, the commits behind `gh pr create`, and the messages that `--fill` publishes. Allowed paths no longer match longer names. It also reads heredocs, `printf` text, release files and gists the way the shell sends them, the lines a merge commit adds itself, the branches and tags that push settings send, the new names of renamed files, branches or tags made in the same command, and every address a remote pushes to. A commit from a private remote isn't trusted when the push goes to a public one. It stops a change that makes a repository public, through `gh repo edit` or the API. It follows `--git-dir` and git's `push.followTags`, and reads the names of new files.
-- `.claude/rules/public-text.md` is a short writing rule for what a script can't judge.
-- `.pre-commit-config.yaml` skips `.claude/`, and CONTRIBUTING.md says what the hook does and how to let text through.
+- `.claude/hooks/public-text-guard.py` lets a GitHub review thread id through where it only says which thread to act on. In a body, a title or other text it is still stopped, and the rest of the request is checked as before.
+- `.claude/hooks/public-text-strict.py` is a second, stricter check. It reads more of the usual ways to write a commit, a push or a comment. When a command is more than a few plain steps, its whole text has to be clean, and the message says what to do.
+- `.claude/hooks/public-text.py` is what the settings call now. It runs both checks, and either one can stop a command.
+- `public-text-guard.py` also has the newer checks from the maintained copy: files added with `git add -f`, the branch name and commits behind `gh pr create`, commits and notes published by `gh repo create --push`, and the name that `gh repo create` takes from the folder.
 
 ### Gates
 
-ruff and format clean, both `strata check` runs exit 0, and `strata validate` passes. pytest passes except two tests that also fail on main on the machine used here: one each in `test_bootstrap.py` and `test_diff.py`.
+ruff check and format clean. pytest and mypy were left to CI, because the package's dependencies are not installed on the machine used here. No package file or test changed.

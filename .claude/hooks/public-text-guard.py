@@ -344,7 +344,7 @@ class State:
         self.head = "HEAD"      # what this command has checked out by now
         # Shared with scripts it runs. changed: a command that may have changed files in ways that can't be read.
         # unseen: a commit was made after that, so a push in the same command would send something unchecked.
-        self.run = {"changed": False, "unseen": False}
+        self.run = {"changed": False, "unseen": False, "moved": False}      # moved: a remote's address was changed
 
 
 UNKNOWN = object()
@@ -916,8 +916,9 @@ def git_command(cmd, args, state):
         return
     sub, args = args[i].text, args[i + 1:]
     if sub in ("add", "stage"):
-        _, paths = options(args, set())
-        state.staged.append((cwd, [p.text for p in paths] or ["."]))
+        flags, paths = options(args, set())
+        forced = bool({"-f", "--force"} & {f for f, _ in flags})    # then files that git ignores go in too
+        state.staged.append((cwd, [p.text for p in paths] or ["."], forced))
     elif sub in ("checkout", "switch"):
         flags, rest = options(args, {"-b", "-B", "-c", "-C", "--orphan", "--create"})
         made = next((w.text for _, w in flags if w), None)
@@ -941,7 +942,10 @@ def git_command(cmd, args, state):
     if sub in ("commit", "tag", "merge", "notes"):
         git_message(cmd, sub, args, cwd, state)
     elif sub == "push":
-        git_push(args, cwd, state, moved)
+        git_push(args, cwd, state, moved or state.run["moved"])
+    elif sub == "remote" and args and args[0].text == "set-url" or sub == "config" and any(
+            re.match(r"(?:remote|url)\.", a.text) for a in args[:-1]):
+        state.run["moved"] = True
 
 
 def resolves(cwd, ref):
@@ -971,18 +975,20 @@ def brings_local(args, cwd, usual="HEAD"):
     return not ref.startswith(("HEAD", "@", *(f"{r}/" for r in opened))) and resolves(cwd, ref)
 
 
-def coming_files(cwd, paths, state):
+def coming_files(cwd, paths, forced, state):
     """Files this same command writes and then commits: [(name, new text)]. git can't show them yet."""
     top = os.path.realpath((git(cwd, "rev-parse", "--show-toplevel") or "").strip() or cwd)
-    wanted = [os.path.realpath(os.path.join(cwd, p)) for p in paths]
+    def under(real, names):
+        full = [os.path.realpath(os.path.join(cwd, n)) for n in names]
+        return any(real == w or real.startswith(w.rstrip("/") + "/") or fnmatch.fnmatch(real, w) for w in full)
+
     out = []
     for path, text in state.files.items():
         real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
         name = os.path.relpath(real, top)
-        if name.startswith("..") or not any(
-                real == w or real.startswith(w.rstrip("/") + "/") or fnmatch.fnmatch(real, w) for w in wanted):
+        if name.startswith("..") or not under(real, paths):
             continue
-        if git(cwd, "check-ignore", "-q", "--", real) is not None:
+        if not under(real, forced) and git(cwd, "check-ignore", "-q", "--", real) is not None:
             continue
         if text is UNKNOWN:
             state.run["changed"] = True
@@ -1011,7 +1017,8 @@ def git_message(cmd, sub, args, cwd, state):
         base = ["diff", "--no-color", "--no-ext-diff", "-U0"]
         # A new repository has no HEAD before its first commit: compare with git's empty tree then.
         head = "HEAD" if resolves(cwd, "HEAD") else (git(cwd, "hash-object", "-t", "tree", os.devnull) or "HEAD").strip()
-        added = [p for c, ps in state.staged if c == cwd for p in ps]
+        added = [p for c, ps, _ in state.staged if c == cwd for p in ps]
+        forced = [p for c, ps, force in state.staged if c == cwd and force for p in ps]
         if "-a" in names or "--all" in names:
             post.diffs.append(base + [head])
         elif paths:
@@ -1021,8 +1028,10 @@ def git_message(cmd, sub, args, cwd, state):
         if added:                                                   # `git add x && git commit` in one command
             post.diffs.append(base + [head, "--"] + added)
             post.diffs.append(["ls-files", "-z", "--others", "--exclude-standard", "--"] + added)
+        if forced:                                                  # `git add -f` takes the ignored ones as well
+            post.diffs.append(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"] + forced)
         everything = [(git(cwd, "rev-parse", "--show-toplevel") or "").strip() or "."] if names & {"-a", "--all"} else []
-        post.files = coming_files(cwd, added + [p.text for p in paths] + everything, state)
+        post.files = coming_files(cwd, added + [p.text for p in paths] + everything, forced, state)
         state.run["unseen"] |= state.run["changed"]
     if post.texts or post.unread or post.diffs or post.files:
         state.found.append(post)
@@ -1036,6 +1045,13 @@ def already_out(rem, slug):
         if s and (slug and s.lower() == slug.lower() or visibility(s) == "public"):
             out.append(f"--remotes={name}")
     return out
+
+
+def commits_leave(post, state):
+    """A commit made earlier in this command goes where this push or pull request goes."""
+    for p in state.found:
+        if p.cwd == post.cwd and not p.leaves and (post.slug in (None, "?") or visibility(post.slug) != "private"):
+            p.slug, p.leaves = post.slug, True
 
 
 def git_push(args, cwd, state, moved=False):
@@ -1100,9 +1116,7 @@ def git_push(args, cwd, state, moved=False):
         if state.kinds[name] in kinds:
             post.add("the branch or tag name", name)
             heads.append(start)
-    for p in state.found:                                           # a commit made in this command goes where this goes
-        if p.cwd == cwd and not p.leaves and (post.slug in (None, "?") or visibility(post.slug) != "private"):
-            p.slug, p.leaves = post.slug, True
+    commits_leave(post, state)
     if not cwd and post.slug not in (None, "?") and visibility(post.slug) == "public":
         post.unread.append("the folder it runs in, and so its commits,")
     elif not cwd:
@@ -1245,11 +1259,14 @@ def new_repo(given, rest, state):
     post = Post("gh repo create", NEW_REPO, cwd)
     for w in rest:
         post.add_word("the name", w)
+    if not rest and cwd:                                            # then it is named after the folder
+        post.add("the name", os.path.basename(cwd))
     for f in ("-d", "--description", "-h", "--homepage"):
         post.add_word("the description", given.get(f))
-    if "--push" in given and cwd:                                   # from a bare repository, all branches and tags go
+    if "--push" in given and cwd:                                   # a bare repository goes with all its refs, notes included
         bare = (git(cwd, "rev-parse", "--is-bare-repository") or "").strip() == "true"
-        post.unpushed(["--branches", "--tags"] if bare else [state.head], already_out(remotes(cwd), None), state)
+        commits_leave(post, state)
+        post.unpushed(["--all"] if bare else [state.head], already_out(remotes(cwd), None), state)
     elif "--push" in given:
         post.notes.append("couldn't tell which folder this runs in, so its commits were not checked")
     state.found.append(post)
@@ -1274,6 +1291,8 @@ def pr_commits(post, flags, state):
         return
     head = given.get("-H", given.get("--head", "")).split(":")[-1]
     if not head and not elsewhere:
+        post.add("the branch name", (state.branch or git(cwd, "symbolic-ref", "--short", "HEAD") or "").strip())
+        commits_leave(post, state)
         post.unpushed([state.head], already_out(rem, post.slug), state)
     if filled:
         base = given.get("-B", given.get("--base"))
@@ -1344,21 +1363,94 @@ NODE_QUERY = "query($id: ID!) { node(id: $id) { ... on Repository { nameWithOwne
     "Discussion", "Release")) + " } }"
 
 
-def node_slug(text):
-    """The repository that a GraphQL id in the request belongs to. It needn't be the one in this folder."""
-    m = re.search(r"\b(?:R|PR|I|IC|PRR|PRRC|PRRT|D|RE)_[\w-]{8,}", text)
-    if not m:
-        return None
-    key = "id:" + m.group(0)
+NODE_ID = re.compile(r"\b(?:R|PR|I|IC|PRR|PRRC|PRRT|D|RE)_[\w-]{8,}")
+MAX_IDS = 20
+
+
+def node_slug(node):
+    """The repository that a GraphQL id belongs to. It needn't be the one in this folder."""
+    key = "id:" + node
     known = cache_read().get(key)
     if known:
         return known[0]
-    got = (run(["gh", "api", "graphql", "-f", "query=" + NODE_QUERY, "-f", "id=" + m.group(0),
+    got = (run(["gh", "api", "graphql", "-f", "query=" + NODE_QUERY, "-f", "id=" + node,
                 "--jq", ".data.node | .nameWithOwner // .repository.nameWithOwner // empty"], timeout=8) or "").strip()
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", got):
         return None
     cache_write({key: got})
     return got
+
+
+THREAD = re.compile(r"PRRT_([A-Za-z0-9_-]{8,40})")
+THREAD_FIELD = r"(?:pull_?request_?)?(?:review_?)?thread_?id"
+# In a GraphQL request: quoted text and comments, which are skipped whole, and an id written after a thread field.
+GRAPHQL = re.compile(r'("""(?:\\"""|.)*?(?:"""|$)|"(?:\\.|[^"\\\r\n])*"?|#[^\r\n]*)|\b(' + THREAD_FIELD +
+                     r')\s*:\s*"([^"\\\n]*)"', re.I | re.S)
+PACKED = rb"(?:[\x00-\x7f]|\xcc.|\xcd..|\xce.{4}|\xcf.{8})"
+
+
+def is_thread(text):
+    """True for GitHub's own ids of review threads, one or more. Each is a zero and two numbers, packed as base64."""
+    for word in text.split():
+        m = THREAD.fullmatch(word)
+        try:
+            raw = base64.urlsafe_b64decode(m.group(1) + "=" * (-len(m.group(1)) % 4)) if m else b""
+        except binascii.Error:
+            return False
+        if not re.fullmatch(rb"\x93\x00" + PACKED * 2, raw, re.S):
+            return False
+    return bool(text.strip())
+
+
+def drop_targets(post):
+    """Leave out review thread ids that only say which thread a request is about: a reply can't be sent without one.
+    In a body, a title or any other text they stay, and count as a finding. Returns the ids it left out."""
+    queries = [text for where, text in post.texts if where == "'query'"]
+    if len(queries) > 1:
+        return ""
+    kinds = {}      # GraphQL's type of each variable: GitHub takes an ID only where an id belongs, never as text
+    for name, kind in re.findall(r"\$(\w+)\s*:\s*([\w\[\]!]+)", GRAPHQL.sub(" ", "".join(queries))):
+        kinds.setdefault(name, set()).add(kind.rstrip("!"))
+    kept, targets = [], []
+
+    def names_thread(key):
+        if key in kinds:
+            return kinds[key] == {"ID"}
+        used = re.search(r"\$\W*" + re.escape(key) + r"\b", " ".join(queries))   # a variable whose type wasn't found
+        return bool(re.fullmatch(THREAD_FIELD, key, re.I)) and not used
+
+    def inline(m):
+        if not m.group(2) or not is_thread(m.group(3)):
+            return m.group(0)
+        targets.append(m.group(3))
+        return m.group(2) + ": 0"
+
+    for where, text in post.texts:
+        key = re.split(r"[\[\].]+", where.strip("'[]"))[-1]
+        if where == "'query'":
+            text = GRAPHQL.sub(inline, text)
+        elif is_thread(text) and not TEXT_KEYS.search(key) and names_thread(key):
+            targets.append(text)
+            continue
+        kept.append((where, text))
+    post.texts = kept
+    return " ".join(targets)
+
+
+def graphql_post(post):
+    """Leave out the thread ids, and settle where a GraphQL request goes. One request can write to several
+    repositories, so it only counts as private when this folder's repository and every one it names are."""
+    said = " ".join(text for _, text in post.texts)
+    names = [text for where, text in post.texts if where.strip("'[]").endswith("repositoryNameWithOwner")]
+    names += re.findall(r'\brepositoryNameWithOwner\s*:\s*"([\w.-]+/[\w.-]+)"', said)
+    ids = list(dict.fromkeys(NODE_ID.findall(drop_targets(post) + " " + said)))
+    with ThreadPoolExecutor(5) as pool:
+        found = [slug for slug in pool.map(node_slug, ids[:MAX_IDS]) if slug]
+    slugs = [*found, *(n for n in names if re.fullmatch(r"[\w.-]+/[\w.-]+", n)), post.slug]
+    if len(ids) > MAX_IDS:
+        slugs.append("?")
+    order = ["public", "unknown", "private"]
+    post.slug = min(slugs, key=lambda slug: order.index("unknown" if slug in (None, "?") else visibility(slug)))
 
 
 def gh_api(cmd, args, env_repo, state):
@@ -1396,7 +1488,7 @@ def gh_api(cmd, args, env_repo, state):
     if endpoint.text.lstrip("/").startswith("graphql"):
         if not any("mutation" in t for _, t in post.texts):
             return
-        post.slug = node_slug(" ".join(t for _, t in post.texts)) or post.slug
+        graphql_post(post)
     if repo_settings(post, endpoint.text):
         state.found.append(post)
 
@@ -1426,6 +1518,8 @@ def curl_command(cmd, args, state):
                     post.unread.append("the request")
         elif flag in other:
             post.unread.append(f"the request ({flag})")
+    if re.search(r"api\.github\.com/graphql\b", url):
+        graphql_post(post)
     if repo_settings(post, url):
         state.found.append(post)
 
@@ -1456,6 +1550,10 @@ def tool_posts(tool, given, cwd):
     for key, value in json_strings(given):
         if key not in ("owner", "repo", "repository", "repo_full_name", "sha", "cwd", "repo_path", "directory"):
             post.add(f"'{key}'", value)
+    if isinstance(repo, str):
+        drop_targets(post)
+    else:                                                           # only the id says where this goes
+        graphql_post(post)
     if "repositor" in action.lower() and re.search("github", tool, re.I):
         if not isinstance(repo, str) and "create" in action.lower():
             post.slug = NEW_REPO
