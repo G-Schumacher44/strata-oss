@@ -4,8 +4,8 @@ Current active handoff block only — older entries move to `handoff-archive.md`
 
 ## Date: 2026-12-31 — fix/review-thread-ids (replies to review threads pass the public-text check)
 
-Commit: 4657eff
-  (The implementation commit; the PR squash-merges.)
+Commit: 310acc6
+  (The last of four implementation commits; the PR squash-merges.)
 Conductor Mode: Patch — repository tooling for contributors. The `strata-lookml` package is unchanged.
 Context Budget: low
 Context Loaded: AGENTS.md, CONTRIBUTING.md, handoff-log.
