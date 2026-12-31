@@ -69,6 +69,7 @@ put a private detail in this public repository: a path on your computer, a key, 
 session, or the name of one of your private repositories. It runs on your computer. To know those
 names, it asks GitHub through your own `gh` sign-in and keeps them in `~/.cache` for a day.
 Without `gh`, it looks up the repositories cloned beside this one and says that it may miss some.
+There are two checks, and either one can stop a command.
 
 It also stops text that it can't read before the command runs, like a PR body that another command
 builds. Write the text to a file first, or run the two steps as separate commands.
