@@ -14,7 +14,7 @@ Exact Next Steps: operator review and merge.
 ### What changed
 
 - `.claude/hooks/public-text-guard.py` lets a GitHub review thread id through where it only says which thread to act on. In a body, a title or other text it is still stopped, and the rest of the request is checked as before.
-- A GraphQL request that writes to several repositories counts as private only when every one of them is.
+- A GraphQL request can write to several repositories. It counts as private only when this folder's repository and every one it names are.
 - It also has the newer checks from the maintained copy: files added with `git add -f`, a remote changed before a push, the branch name and commits behind `gh pr create`, and commits and notes published by `gh repo create --push`.
 
 ### Gates
